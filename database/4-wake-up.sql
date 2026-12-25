@@ -1,4 +1,4 @@
--- Supabase watches for leftover work and wakes the n8n dispatcher only when there is some.
+-- 4. Supabase looks for leftover work and wakes the n8n dispatcher only when there is some.
 -- New orders do not depend on this: the intake workflow starts the dispatcher directly.
 CREATE EXTENSION IF NOT EXISTS pg_net WITH SCHEMA extensions;
 CREATE EXTENSION IF NOT EXISTS pg_cron;
@@ -35,7 +35,7 @@ DECLARE
   v_request_id bigint;
 BEGIN
   -- One checker at a time.
-  IF NOT pg_catalog.pg_try_advisory_xact_lock(pg_catalog.hashtext('flagship1_wake_dispatcher')) THEN
+  IF NOT pg_catalog.pg_try_advisory_xact_lock(pg_catalog.hashtext('wake_dispatcher')) THEN
     RETURN jsonb_build_object('woken', false, 'reason', 'ALREADY_RUNNING');
   END IF;
 
@@ -84,7 +84,7 @@ BEGIN
   END IF;
 
   SELECT net.http_post(
-    url := 'https://YOUR_N8N_ADDRESS/webhook/flagship1-dispatch-worker',
+    url := 'https://YOUR_N8N_ADDRESS/webhook/quote-dispatch',
     body := '{}'::jsonb,
     params := '{}'::jsonb,
     headers := jsonb_build_object('Content-Type', 'application/json', 'X-Dispatch-Key', v_key),
@@ -98,9 +98,3 @@ BEGIN
 END;
 $$;
 REVOKE ALL ON FUNCTION public.wake_dispatcher_if_due() FROM PUBLIC, anon, authenticated, service_role;
-
--- Switch on only after the key is in both places: Vault secret "n8n_dispatch_key" and the
--- n8n Header Auth credential "Dispatch key" (header X-Dispatch-Key).
-SELECT cron.schedule('flagship1-wake-dispatcher', '*/5 * * * *', 'SELECT public.wake_dispatcher_if_due();');
--- Keep the watcher's own history small.
-SELECT cron.schedule('flagship1-trim-watch-history', '17 20 * * *', $$DELETE FROM cron.job_run_details WHERE end_time < now() - interval '7 days'; DELETE FROM public.dispatch_wakeups WHERE woken_at < now() - interval '90 days';$$);

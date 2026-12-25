@@ -7,7 +7,7 @@ A form sends a request to n8n. The request and its email job are saved together 
 | Folder | Files |
 | --- | --- |
 | `workflows` | Three n8n workflows: `1-error-log`, `2-send-emails`, `3-receive-requests` |
-| `database` | Five SQL files, run in order |
+| `database` | Six SQL files. Run 1 to 5 first and 6 at the very end |
 
 ## Set up (first time)
 
@@ -43,9 +43,13 @@ Publish them in the same order.
 
 **5. Check.** Send one test request. You should get `201` and one email. Send it again: `200`, and no second email.
 
+**6. Switch on the checks.** Run `6-switch-on.sql`. Do this last: if the checks start before the workflows are published, Discord will say that n8n is not answering.
+
+**Running a file again** is safe. Files 4 and 5 must have your n8n address in them each time.
+
 ## Sending a request
 
-`POST https://YOUR_N8N_ADDRESS/webhook/flagship1-quote-intake` with the header `X-Webhook-Secret`:
+`POST https://YOUR_N8N_ADDRESS/webhook/quote-intake` with the header `X-Webhook-Secret`:
 
 ```json
 {
@@ -74,10 +78,10 @@ Publish them in the same order.
 ## What it does by itself
 
 - **Same content under a new id within 10 minutes:** one request, one email.
-- **Unclear send:** looks in Gmail Sent first and does not send blindly.
+- **Unclear send:** looks in Gmail Sent first and does not send blindly. If the email is not there either, it stops and tells you on Discord.
 - **Gmail login refused:** one Discord message, then an hourly retry for 7 days. Sign in to Gmail again and the waiting emails go out.
 - **n8n off or a workflow unpublished:** Supabase checks every 5 minutes and tells Discord after two failed checks, then again when it is back.
-- **Leftover work:** Supabase wakes the sender when an email is still waiting.
+- **Leftover work:** Supabase wakes the sender when an email is still waiting. As a backup, `2-send-emails` also runs at 7:00 and 19:00 in your n8n time zone.
 - **Old data:** a request is deleted 90 days after its email was sent. Unsent requests are kept. Copies in Gmail are not deleted.
 
 ## When Discord sends a message
@@ -89,6 +93,8 @@ Publish them in the same order.
 | `More than 100 new requests` | If it is not real demand, change the intake key |
 | `RECONCILE_NOT_FOUND` or another `manual_review` | Look for the customer's request in Gmail Sent. If it is missing, contact the customer directly: the request is in the `quote_requests` table |
 | `dead_letter` | Gmail refused this email. Fix the cause, then use *Send one again* |
+| `stale_over_60m` | An email has been waiting for more than an hour. Check the Gmail credential and Gmail's daily limit. It is still in line and goes out when the cause is fixed |
+| `Workflow error` | A workflow stopped at the step named in `node=`. Check that step's credential and that Supabase is running. Saved requests are safe and are tried again. If it repeats, look at your n8n error table |
 
 **Send one again.** Only works when nothing was sent. Copy the `outbox_id` from the Discord message into Supabase's SQL Editor:
 
@@ -108,10 +114,11 @@ SELECT public.operator_requeue_outbox_job('OUTBOX_ID', 'cause fixed');
 - **Stop new requests:** unpublish `3-receive-requests`. Discord will report it after about 10 minutes.
 - **Stop emails:** unpublish `2-send-emails`. Requests are still saved and go out when you publish it again.
 - **Undo a workflow change:** in n8n, open the workflow's version history, restore the earlier version and publish it.
-- **Stop the Supabase checks:** run `SELECT cron.unschedule('flagship1-watch-n8n');`
+- **Stop the "n8n is not answering" check:** run `SELECT cron.unschedule('quote-watch-n8n');`. To start it again, run `6-switch-on.sql`.
 
 ## Limits
 
 - If n8n and Supabase are both down at the same time, no message is sent.
 - While n8n is off, the form cannot deliver. The sender must retry.
 - Gmail has a daily sending limit set by Google.
+- If a send is unclear and the email is not in Gmail Sent, it is not sent again by itself. A person has to check, because a second send could be a duplicate.

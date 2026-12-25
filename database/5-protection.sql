@@ -1,5 +1,5 @@
--- Final hardening. Run after 004. Safe to run again.
---  1. Same content under a new id, and floods, are handled at intake.
+-- 5. Protection.
+--  1. New requests are saved together with their email job. Same content under a new id, and floods, are handled here.
 --  2. Orders stopped by a refused Gmail login continue by themselves once the login works.
 --  3. Supabase checks that n8n answers and tells Discord directly when it does not.
 --  4. Customer details are deleted 90 days after the email was sent.
@@ -282,14 +282,14 @@ BEGIN
 
   IF w.fails >= 2 AND w.down_alerted_at IS NULL THEN
     v_kind := 'down';
-    v_text := '[Flagship1] n8n is not answering, so new quote requests are not getting in. Requests already saved are safe and will be emailed when n8n is back. Open n8n and check that it is running and the workflows are published.';
+    v_text := '[Quote requests] n8n is not answering, so new quote requests are not getting in. Requests already saved are safe and will be emailed when n8n is back. Open n8n and check that it is running and the workflows are published.';
   ELSIF w.fails = 0 AND w.down_alerted_at IS NOT NULL THEN
     v_kind := 'up';
-    v_text := '[Flagship1] n8n is answering again. Requests refused while it was down must be sent again.';
+    v_text := '[Quote requests] n8n is answering again. Requests refused while it was down must be sent again.';
   ELSIF (w.flood_alerted_at IS NULL OR w.flood_alerted_at < v_now - interval '1 hour')
     AND EXISTS (SELECT 1 FROM public.outbox_audit_events e WHERE e.event_type = 'flood_refused' AND e.created_at > v_now - interval '15 minutes') THEN
     v_kind := 'flood';
-    v_text := '[Flagship1] More than 100 new requests in 10 minutes. Extra ones are told to try again later. If this is not real demand, change the intake key.';
+    v_text := '[Quote requests] More than 100 new requests in 10 minutes. Extra ones are told to try again later. If this is not real demand, change the intake key.';
   END IF;
 
   IF v_kind IS NOT NULL THEN
@@ -308,9 +308,9 @@ BEGIN
     END IF;
   END IF;
 
-  SELECT net.http_post(url := c_base || 'flagship1-quote-intake', body := '{}'::jsonb, params := '{}'::jsonb,
+  SELECT net.http_post(url := c_base || 'quote-intake', body := '{}'::jsonb, params := '{}'::jsonb,
     headers := '{"Content-Type": "application/json"}'::jsonb, timeout_milliseconds := 20000) INTO w.intake_request_id;
-  SELECT net.http_post(url := c_base || 'flagship1-dispatch-worker', body := '{}'::jsonb, params := '{}'::jsonb,
+  SELECT net.http_post(url := c_base || 'quote-dispatch', body := '{}'::jsonb, params := '{}'::jsonb,
     headers := '{"Content-Type": "application/json"}'::jsonb, timeout_milliseconds := 20000) INTO w.dispatch_request_id;
   w.probed_at := v_now;
 
@@ -355,7 +355,5 @@ $$;
 REVOKE ALL ON FUNCTION public.resume_after_login_error() FROM PUBLIC, anon, authenticated, service_role;
 REVOKE ALL ON FUNCTION public.watch_n8n() FROM PUBLIC, anon, authenticated, service_role;
 REVOKE ALL ON FUNCTION public.delete_old_customer_data() FROM PUBLIC, anon, authenticated, service_role;
-
-SELECT cron.schedule('flagship1-watch-n8n', '2-57/5 * * * *', 'SELECT public.watch_n8n();');
-SELECT cron.schedule('flagship1-resume-after-login-error', '8 * * * *', 'SELECT public.resume_after_login_error();');
-SELECT cron.schedule('flagship1-delete-old-data', '27 20 * * *', 'SELECT public.delete_old_customer_data();');
+REVOKE ALL ON FUNCTION public.ingest_quote_request(text,text,text,text,text,text,text,text,text) FROM PUBLIC, anon, authenticated;
+GRANT EXECUTE ON FUNCTION public.ingest_quote_request(text,text,text,text,text,text,text,text,text) TO service_role;

@@ -1,26 +1,9 @@
--- ============================================================================
--- Flagship #1 Migration 003 (v2-draft): Owner Alert Deduplication & Send-Start Clear Fixes
--- Idempotent, re-runnable migration. Does NOT modify 001 or 002.
---
--- Changes:
---   1. public.outbox_owner_alerts table with UNIQUE(outbox_id) + RLS + service_role-only grants
---      Enforces strictly 1 sent owner alert per order; failed alert sends are deleted/released
---      and NEVER marked as alerted.
---   2. handle_outbox_failure(): clears send_started_at ONLY on claim_action='send' when Gmail/OAuth
---      explicitly rejected the request pre-accept (rate_limit_429, transient_pre_send, auth_error,
---      permanent). NEVER clears send_started_at on ambiguous_timeout, reconcile_*, unknown kinds,
---      or ANY claim_action='reconcile' path.
---   3. claim_due_owner_alerts(), mark_owner_alert_sent(), release_owner_alert_failure():
---      PII-free atomic alert claiming, confirmation, and failure release.
---   4. operator_requeue_outbox_job(): safe single-row re-queue strictly requiring
---      status IN ('manual_review', 'dead_letter') AND send_started_at IS NULL, AND
---      atomically clearing any prior public.outbox_owner_alerts row so a subsequent
---      failure alerts the owner again instead of staying silent.
--- ============================================================================
+-- 3. Failed sends and owner alerts.
+--   * A send is retried only when Gmail clearly refused it. Anything unclear is looked up in Gmail Sent.
+--   * The owner gets one message per problem, without customer details.
+--   * operator_requeue_outbox_job() sends one job again, only if nothing was sent.
 
--- ----------------------------------------------------------------------------
--- 1. OWNER ALERT DEDUP TABLE (strictly 1 confirmed alert per outbox_id)
--- ----------------------------------------------------------------------------
+-- One alert per email job
 CREATE TABLE IF NOT EXISTS public.outbox_owner_alerts (
   id uuid PRIMARY KEY DEFAULT gen_random_uuid(),
   outbox_id uuid NOT NULL UNIQUE
@@ -57,9 +40,7 @@ ALTER TABLE public.outbox_owner_alerts ENABLE ROW LEVEL SECURITY;
 REVOKE ALL ON TABLE public.outbox_owner_alerts FROM PUBLIC, anon, authenticated;
 GRANT ALL ON TABLE public.outbox_owner_alerts TO service_role;
 
--- ----------------------------------------------------------------------------
--- 2. UPDATED handle_outbox_failure (fixes send_started_at on explicit pre-send rejection)
--- ----------------------------------------------------------------------------
+-- Decide what happens after a failed send or look-up
 CREATE OR REPLACE FUNCTION public.handle_outbox_failure(
   p_outbox_id uuid,
   p_claim_token uuid,
@@ -230,9 +211,7 @@ BEGIN
 END;
 $$;
 
--- ----------------------------------------------------------------------------
--- 3. OWNER ALERT CLAIM / CONFIRM / RELEASE RPCs (ZERO PII, DB-enforced dedup)
--- ----------------------------------------------------------------------------
+-- Take, confirm or release an alert
 CREATE OR REPLACE FUNCTION public.claim_due_owner_alerts(
   p_execution_id text DEFAULT NULL,
   p_stale_minutes integer DEFAULT 60,
@@ -464,9 +443,7 @@ BEGIN
 END;
 $$;
 
--- ----------------------------------------------------------------------------
--- 4. SAFE SINGLE-ROW OPERATOR RE-QUEUE HELPER (strictly requires send_started_at IS NULL)
--- ----------------------------------------------------------------------------
+-- Send one job again
 CREATE OR REPLACE FUNCTION public.operator_requeue_outbox_job(
   p_outbox_id uuid,
   p_reason text DEFAULT 'root_cause_fixed',
@@ -538,9 +515,7 @@ BEGIN
 END;
 $$;
 
--- ----------------------------------------------------------------------------
--- 5. STRICT SERVICE-ROLE-ONLY PERMISSIONS (idempotent)
--- ----------------------------------------------------------------------------
+-- Only the service role may call these
 REVOKE ALL ON FUNCTION public.handle_outbox_failure(uuid,uuid,text,text,integer,text) FROM PUBLIC, anon, authenticated;
 REVOKE ALL ON FUNCTION public.claim_due_owner_alerts(text,integer,integer,integer) FROM PUBLIC, anon, authenticated;
 REVOKE ALL ON FUNCTION public.mark_owner_alert_sent(uuid,uuid,text,text) FROM PUBLIC, anon, authenticated;

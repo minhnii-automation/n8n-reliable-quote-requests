@@ -53,12 +53,14 @@ Tested on live n8n Cloud, Supabase and Gmail, using made-up customer data.
 
 <img src="images/discord.png" alt="Discord message saying n8n is not answering, then that it is back" width="520">
 
+<sub>Screenshot from the test system, which was named Flagship1.</sub>
+
 ## What is in here
 
 | Folder | What it is |
 | --- | --- |
 | [`workflows`](workflows) | 3 n8n workflows: log errors, send emails, receive requests |
-| [`database`](database) | 5 SQL files for Supabase, run in order |
+| [`database`](database) | 6 SQL files for Supabase, run in order |
 | [`GUIDE.md`](GUIDE.md) | Set up, test, what each Discord message means, how to pause and undo |
 
 There are no keys or passwords in these files. You add your own in n8n and Supabase, and the guide shows where.
@@ -68,3 +70,4 @@ There are no keys or passwords in these files. You add your own in n8n and Supab
 - If n8n and Supabase are both down at the same time, no message is sent.
 - While n8n is off, the form cannot deliver. It must send again later.
 - Gmail has a daily sending limit set by Google.
+- If Gmail never confirms and the email is not in Sent either, the workflow stops and asks a person to check. It does not risk a duplicate.

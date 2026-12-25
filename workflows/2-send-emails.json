@@ -12,7 +12,7 @@
       ],
       "parameters": {
         "httpMethod": "POST",
-        "path": "flagship1-dispatch-worker",
+        "path": "quote-dispatch",
         "authentication": "headerAuth",
         "responseMode": "responseNode",
         "options": {}
@@ -716,7 +716,7 @@
               "id": "gm1",
               "name": "raw",
               "type": "string",
-              "value": "={{ (() => {\n  const job = $('Claim Outbox Job').last().json;\n  const to = String(job.recipient_email || '').replace(/[\\r\\n]+/g, '').trim();\n  const subject = ('New quote request (' + String(job.urgency || 'normal').slice(0, 20) + ') ' + String(job.marker || '')).replace(/[\\r\\n]+/g, ' ').slice(0, 200);\n  const textBody = 'Customer: ' + String(job.customer_name || '') + ' (' + String(job.customer_email || '') + ')\\r\\nService address: ' + String(job.service_address || '') + '\\r\\nIssue: ' + String(job.issue_summary || '') + '\\r\\nUrgency: ' + String(job.urgency || '') + '\\r\\nSource: ' + String(job.source || '') + '\\r\\n\\r\\nIndependent sandbox demo (synthetic data)\\r\\nSubmission ID: ' + String(job.submission_id || '') + '\\r\\nOutbox Marker: ' + String(job.marker || '');\n  const utf8Bytes = (str) => {\n    const out = [];\n    for (let i = 0; i < str.length; i++) {\n      let cp = str.charCodeAt(i);\n      if (cp >= 0xD800 && cp <= 0xDBFF && i + 1 < str.length) {\n        const lo = str.charCodeAt(i + 1);\n        if (lo >= 0xDC00 && lo <= 0xDFFF) {\n          cp = 0x10000 + ((cp - 0xD800) << 10) + (lo - 0xDC00);\n          i++;\n        }\n      }\n      if (cp < 0x80) { out.push(cp); }\n      else if (cp < 0x800) { out.push(0xC0 | (cp >> 6), 0x80 | (cp & 0x3F)); }\n      else if (cp < 0x10000) { out.push(0xE0 | (cp >> 12), 0x80 | ((cp >> 6) & 0x3F), 0x80 | (cp & 0x3F)); }\n      else { out.push(0xF0 | (cp >> 18), 0x80 | ((cp >> 12) & 0x3F), 0x80 | ((cp >> 6) & 0x3F), 0x80 | (cp & 0x3F)); }\n    }\n    return out;\n  };\n  const b64 = (bytes, urlSafe) => {\n    const alphabet = urlSafe ? 'ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789-_' : 'ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/';\n    let res = '';\n    for (let i = 0; i < bytes.length; i += 3) {\n      const a = bytes[i];\n      const b = i + 1 < bytes.length ? bytes[i + 1] : 0;\n      const c = i + 2 < bytes.length ? bytes[i + 2] : 0;\n      const n = (a << 16) | (b << 8) | c;\n      res += alphabet[(n >> 18) & 63] + alphabet[(n >> 12) & 63];\n      res += (i + 1 < bytes.length) ? alphabet[(n >> 6) & 63] : (urlSafe ? '' : '=');\n      res += (i + 2 < bytes.length) ? alphabet[n & 63] : (urlSafe ? '' : '=');\n    }\n    return res;\n  };\n  const bodyB64Raw = b64(utf8Bytes(textBody), false);\n  const bodyB64 = bodyB64Raw.match(/.{1,76}/g)?.join('\\r\\n') || '';\n  const mime = 'To: ' + to + '\\r\\nSubject: ' + subject + '\\r\\nMIME-Version: 1.0\\r\\nContent-Type: text/plain; charset=\"UTF-8\"\\r\\nContent-Transfer-Encoding: base64\\r\\n\\r\\n' + bodyB64;\n  return b64(utf8Bytes(mime), true);\n})() }}"
+              "value": "={{ (() => {\n  const job = $('Claim Outbox Job').last().json;\n  const to = String(job.recipient_email || '').replace(/[\\r\\n]+/g, '').trim();\n  const subject = ('New quote request (' + String(job.urgency || 'normal').slice(0, 20) + ') ' + String(job.marker || '')).replace(/[\\r\\n]+/g, ' ').slice(0, 200);\n  const textBody = 'Customer: ' + String(job.customer_name || '') + ' (' + String(job.customer_email || '') + ')\\r\\nService address: ' + String(job.service_address || '') + '\\r\\nIssue: ' + String(job.issue_summary || '') + '\\r\\nUrgency: ' + String(job.urgency || '') + '\\r\\nSource: ' + String(job.source || '') + '\\r\\n\\r\\nSubmission ID: ' + String(job.submission_id || '') + '\\r\\nOutbox Marker: ' + String(job.marker || '');\n  const utf8Bytes = (str) => {\n    const out = [];\n    for (let i = 0; i < str.length; i++) {\n      let cp = str.charCodeAt(i);\n      if (cp >= 0xD800 && cp <= 0xDBFF && i + 1 < str.length) {\n        const lo = str.charCodeAt(i + 1);\n        if (lo >= 0xDC00 && lo <= 0xDFFF) {\n          cp = 0x10000 + ((cp - 0xD800) << 10) + (lo - 0xDC00);\n          i++;\n        }\n      }\n      if (cp < 0x80) { out.push(cp); }\n      else if (cp < 0x800) { out.push(0xC0 | (cp >> 6), 0x80 | (cp & 0x3F)); }\n      else if (cp < 0x10000) { out.push(0xE0 | (cp >> 12), 0x80 | ((cp >> 6) & 0x3F), 0x80 | (cp & 0x3F)); }\n      else { out.push(0xF0 | (cp >> 18), 0x80 | ((cp >> 12) & 0x3F), 0x80 | ((cp >> 6) & 0x3F), 0x80 | (cp & 0x3F)); }\n    }\n    return out;\n  };\n  const b64 = (bytes, urlSafe) => {\n    const alphabet = urlSafe ? 'ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789-_' : 'ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/';\n    let res = '';\n    for (let i = 0; i < bytes.length; i += 3) {\n      const a = bytes[i];\n      const b = i + 1 < bytes.length ? bytes[i + 1] : 0;\n      const c = i + 2 < bytes.length ? bytes[i + 2] : 0;\n      const n = (a << 16) | (b << 8) | c;\n      res += alphabet[(n >> 18) & 63] + alphabet[(n >> 12) & 63];\n      res += (i + 1 < bytes.length) ? alphabet[(n >> 6) & 63] : (urlSafe ? '' : '=');\n      res += (i + 2 < bytes.length) ? alphabet[n & 63] : (urlSafe ? '' : '=');\n    }\n    return res;\n  };\n  const bodyB64Raw = b64(utf8Bytes(textBody), false);\n  const bodyB64 = bodyB64Raw.match(/.{1,76}/g)?.join('\\r\\n') || '';\n  const mime = 'To: ' + to + '\\r\\nSubject: ' + subject + '\\r\\nMIME-Version: 1.0\\r\\nContent-Type: text/plain; charset=\"UTF-8\"\\r\\nContent-Transfer-Encoding: base64\\r\\n\\r\\n' + bodyB64;\n  return b64(utf8Bytes(mime), true);\n})() }}"
             },
             {
               "id": "gm2",
@@ -890,7 +890,7 @@
       "parameters": {
         "authentication": "webhook",
         "operation": "sendLegacy",
-        "content": "={{ (() => { const execId = String($execution.id ?? ''); const summary = '[Flagship1 Outbox Alert] reason=' + String($json.alert_reason || 'unknown') + ' status=' + String($json.outbox_status || 'unknown') + ' outbox_id=' + String($json.outbox_id || 'unknown') + ' error=' + String($json.last_error_code || 'none') + ' attempts=' + String($json.send_attempts ?? 0) + ' age_min=' + String($json.age_minutes ?? 0) + ' exec=' + execId; return summary; })() }}",
+        "content": "={{ (() => { const execId = String($execution.id ?? ''); const summary = '[Quote requests] Email alert: reason=' + String($json.alert_reason || 'unknown') + ' status=' + String($json.outbox_status || 'unknown') + ' outbox_id=' + String($json.outbox_id || 'unknown') + ' error=' + String($json.last_error_code || 'none') + ' attempts=' + String($json.send_attempts ?? 0) + ' age_min=' + String($json.age_minutes ?? 0) + ' exec=' + execId; return summary; })() }}",
         "options": {
           "wait": true
         }
@@ -1768,8 +1768,7 @@
     "saveDataSuccessExecution": "none",
     "saveManualExecutions": false,
     "saveExecutionProgress": false,
-    "executionOrder": "v1",
-    "timezone": "Asia/Ho_Chi_Minh"
+    "executionOrder": "v1"
   },
   "nodeGroups": [
     {
