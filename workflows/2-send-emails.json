@@ -1,0 +1,1786 @@
+{
+  "name": "Dispatch outbox quote alerts via Gmail",
+  "nodes": [
+    {
+      "id": "e0aa1927-ff58-45f9-b359-a28d510d8d5e",
+      "name": "Trigger Outbox Worker",
+      "type": "n8n-nodes-base.webhook",
+      "typeVersion": 2.3,
+      "position": [
+        -320,
+        864
+      ],
+      "parameters": {
+        "httpMethod": "POST",
+        "path": "flagship1-dispatch-worker",
+        "authentication": "headerAuth",
+        "responseMode": "responseNode",
+        "options": {}
+      },
+      "webhookId": "1ce0edd4-8634-4784-b311-b0c8171cedae",
+      "credentials": {
+        "httpHeaderAuth": {
+          "id": "SELECT_IN_N8N",
+          "name": "Dispatch key"
+        }
+      }
+    },
+    {
+      "id": "1186d4f8-c7cc-4085-ad0d-4c3bf2e73fde",
+      "name": "Claim Outbox Job",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.5,
+      "position": [
+        848,
+        880
+      ],
+      "parameters": {
+        "method": "POST",
+        "url": "https://YOUR_PROJECT_REF.supabase.co/rest/v1/rpc/claim_outbox_job",
+        "authentication": "predefinedCredentialType",
+        "nodeCredentialType": "supabaseApi",
+        "sendBody": true,
+        "contentType": "json",
+        "specifyBody": "json",
+        "jsonBody": "={{ ({ p_worker_execution_id: String($execution.id ?? ''), p_lease_seconds: $('Prepare Batch Slots').first().json.lease_seconds }) }}",
+        "options": {
+          "timeout": 15000
+        }
+      },
+      "retryOnFail": false,
+      "maxTries": 2,
+      "waitBetweenTries": 2000,
+      "onError": "continueErrorOutput",
+      "credentials": {
+        "supabaseApi": {
+          "id": "SELECT_IN_N8N",
+          "name": "Supabase account"
+        }
+      }
+    },
+    {
+      "id": "6d0fbd54-381e-4ed9-9ef5-70968c1fb08c",
+      "name": "Respond Worker Error",
+      "type": "n8n-nodes-base.respondToWebhook",
+      "typeVersion": 1.5,
+      "position": [
+        3696,
+        528
+      ],
+      "parameters": {
+        "respondWith": "json",
+        "responseBody": "={{ ({ error: 'worker_rpc_error', error_code: $('Handle Fatal Worker Error').first().json.fatal_error_code, message: 'Worker encountered an upstream error; job remains protected by lease timeout', execution_id: String($execution.id ?? '') }) }}",
+        "options": {
+          "responseCode": 502
+        }
+      }
+    },
+    {
+      "id": "dd057014-85e4-44ba-ba57-5b544062b8fe",
+      "name": "Route Claim Action",
+      "type": "n8n-nodes-base.switch",
+      "typeVersion": 3.5,
+      "position": [
+        1072,
+        752
+      ],
+      "parameters": {
+        "mode": "rules",
+        "rules": {
+          "values": [
+            {
+              "renameOutput": true,
+              "outputKey": "send",
+              "conditions": {
+                "options": {
+                  "caseSensitive": true,
+                  "leftValue": "",
+                  "typeValidation": "strict"
+                },
+                "combinator": "and",
+                "conditions": [
+                  {
+                    "id": "r-send-1",
+                    "leftValue": "={{ $('Claim Outbox Job').last().json.claimed }}",
+                    "operator": {
+                      "type": "boolean",
+                      "operation": "true",
+                      "singleValue": true
+                    }
+                  },
+                  {
+                    "id": "r-send-2",
+                    "leftValue": "={{ $('Claim Outbox Job').last().json.action }}",
+                    "operator": {
+                      "type": "string",
+                      "operation": "equals"
+                    },
+                    "rightValue": "send"
+                  }
+                ]
+              }
+            },
+            {
+              "renameOutput": true,
+              "outputKey": "reconcile",
+              "conditions": {
+                "options": {
+                  "caseSensitive": true,
+                  "leftValue": "",
+                  "typeValidation": "strict"
+                },
+                "combinator": "and",
+                "conditions": [
+                  {
+                    "id": "r-rec-1",
+                    "leftValue": "={{ $('Claim Outbox Job').last().json.claimed }}",
+                    "operator": {
+                      "type": "boolean",
+                      "operation": "true",
+                      "singleValue": true
+                    }
+                  },
+                  {
+                    "id": "r-rec-2",
+                    "leftValue": "={{ $('Claim Outbox Job').last().json.action }}",
+                    "operator": {
+                      "type": "string",
+                      "operation": "equals"
+                    },
+                    "rightValue": "reconcile"
+                  }
+                ]
+              }
+            }
+          ]
+        },
+        "options": {
+          "fallbackOutput": "extra",
+          "renameFallbackOutput": "idle"
+        }
+      }
+    },
+    {
+      "id": "0c317302-f10d-472c-958f-466407028bbb",
+      "name": "Mark Send Started Barrier",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.5,
+      "position": [
+        1328,
+        480
+      ],
+      "parameters": {
+        "method": "POST",
+        "url": "https://YOUR_PROJECT_REF.supabase.co/rest/v1/rpc/mark_send_started",
+        "authentication": "predefinedCredentialType",
+        "nodeCredentialType": "supabaseApi",
+        "sendBody": true,
+        "contentType": "json",
+        "specifyBody": "json",
+        "jsonBody": "={{ ({ p_outbox_id: $('Claim Outbox Job').last().json.outbox_id, p_claim_token: $('Claim Outbox Job').last().json.claim_token, p_execution_id: String($execution.id ?? '') }) }}",
+        "options": {
+          "timeout": 10000
+        }
+      },
+      "onError": "continueErrorOutput",
+      "credentials": {
+        "supabaseApi": {
+          "id": "SELECT_IN_N8N",
+          "name": "Supabase account"
+        }
+      }
+    },
+    {
+      "id": "ff7b60a6-0ef7-4283-97f5-bc4c5d1487f4",
+      "name": "If Fencing Token Valid",
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2.4,
+      "position": [
+        1552,
+        96
+      ],
+      "parameters": {
+        "conditions": {
+          "options": {
+            "caseSensitive": true,
+            "leftValue": "",
+            "typeValidation": "strict"
+          },
+          "combinator": "and",
+          "conditions": [
+            {
+              "id": "c-allowed",
+              "leftValue": "={{ $('Mark Send Started Barrier').last().json.allowed }}",
+              "operator": {
+                "type": "boolean",
+                "operation": "true",
+                "singleValue": true
+              }
+            }
+          ]
+        },
+        "options": {}
+      }
+    },
+    {
+      "id": "10cb4597-6d6b-44a4-8c4f-e0ddc8c88915",
+      "name": "Complete Sent Outbox Job",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.5,
+      "position": [
+        2512,
+        -200
+      ],
+      "parameters": {
+        "method": "POST",
+        "url": "https://YOUR_PROJECT_REF.supabase.co/rest/v1/rpc/complete_outbox_job",
+        "authentication": "predefinedCredentialType",
+        "nodeCredentialType": "supabaseApi",
+        "sendBody": true,
+        "contentType": "json",
+        "specifyBody": "json",
+        "jsonBody": "={{ ({ p_outbox_id: $('Claim Outbox Job').last().json.outbox_id, p_claim_token: $('Claim Outbox Job').last().json.claim_token, p_provider_message_id: String($('Send Quote Alert Gmail API').last().json.body.id ?? '').trim(), p_reconciled: false, p_execution_id: String($execution.id ?? '') }) }}",
+        "options": {
+          "timeout": 10000
+        }
+      },
+      "retryOnFail": true,
+      "maxTries": 4,
+      "waitBetweenTries": 3000,
+      "onError": "continueErrorOutput",
+      "credentials": {
+        "supabaseApi": {
+          "id": "SELECT_IN_N8N",
+          "name": "Supabase account"
+        }
+      }
+    },
+    {
+      "id": "e65868f3-3a27-4bbf-8437-679b6c950964",
+      "name": "Classify and Record Send Failure",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.5,
+      "position": [
+        2512,
+        272
+      ],
+      "parameters": {
+        "method": "POST",
+        "url": "https://YOUR_PROJECT_REF.supabase.co/rest/v1/rpc/handle_outbox_failure",
+        "authentication": "predefinedCredentialType",
+        "nodeCredentialType": "supabaseApi",
+        "sendBody": true,
+        "contentType": "json",
+        "specifyBody": "json",
+        "jsonBody": "={{ (() => {\n  const job = $('Claim Outbox Job').last().json;\n  const hasHttpResp = typeof $json.statusCode === 'number' && Number.isFinite($json.statusCode);\n  const statusCode = hasHttpResp ? $json.statusCode : null;\n  const body = hasHttpResp && $json.body && typeof $json.body === 'object' ? $json.body : {};\n  const bodyErr = body.error && typeof body.error === 'object' ? body.error : {};\n  const errVal = $json.error;\n  const errObj = errVal && typeof errVal === 'object' ? errVal : {};\n  const rawErrStr = typeof errVal === 'string'\n    ? errVal\n    : String(\n        errObj.message ||\n        errObj.description ||\n        bodyErr.message ||\n        (typeof body.error === 'string' ? body.error : '') ||\n        body.error_description ||\n        $json.statusMessage ||\n        'GMAIL_SEND_ERROR'\n      );\n  const codeStr = statusCode !== null\n    ? String(statusCode)\n    : String(errObj.httpCode || errObj.statusCode || errObj.context?.statusCode || '').trim();\n  const apiReason = String(\n    bodyErr.errors?.[0]?.reason ||\n    bodyErr.status ||\n    (typeof body.error === 'string' ? body.error : '') ||\n    errObj.reason ||\n    ''\n  ).trim();\n  const combined = (apiReason + ' ' + rawErrStr + ' ' + String(body.error_description || '')).trim();\n\n  const isTimeout =\n    /timeout|ETIMEDOUT|ECONNRESET|ECONNREFUSED|socket hang up|ESOCKETTIMEDOUT|EAI_AGAIN|ENOTFOUND/i.test(rawErrStr) ||\n    codeStr === '504' ||\n    codeStr === '408';\n\n  const isOAuthGrantError =\n    !isTimeout &&\n    /\\b(invalid_grant|invalid_client|unauthorized_client|invalid_token|authError|Authorization failed|Client authentication failed|unknown client|authorization grant[^\\n]{0,120}(invalid|expired|revoked)|refresh token[^\\n]{0,80}(is invalid|invalid|expired|revoked)|failed to refresh[^\\n]{0,40}token|could not get access token)\\b/i.test(combined);\n\n  const isRateLimit =\n    !isTimeout &&\n    !isOAuthGrantError &&\n    hasHttpResp &&\n    (\n      statusCode === 429 ||\n      (statusCode === 403 && /\\b(rateLimitExceeded|userRateLimitExceeded|dailyLimitExceeded|quotaExceeded)\\b/i.test(combined))\n    );\n\n  const isAuthError =\n    !isTimeout &&\n    !isRateLimit &&\n    (isOAuthGrantError || (hasHttpResp && (statusCode === 401 || statusCode === 403)));\n\n  const isPermanent =\n    !isTimeout &&\n    !isRateLimit &&\n    !isAuthError &&\n    hasHttpResp &&\n    (statusCode === 400 || statusCode === 404);\n\n  const kind = isRateLimit\n    ? 'rate_limit_429'\n    : (isAuthError ? 'auth_error' : (isPermanent ? 'permanent' : 'ambiguous_timeout'));\n\n  const hdrs = hasHttpResp && $json.headers && typeof $json.headers === 'object' ? $json.headers : (errObj.headers || {});\n  const hdrVal = hdrs['retry-after'] ?? hdrs['Retry-After'];\n  const parseRetryVal = (v) => {\n    if (v === undefined || v === null) return null;\n    const s = String(v).trim();\n    if (/^[0-9]+$/.test(s)) {\n      const n = Number(s);\n      return Number.isFinite(n) ? (n > 3600 ? 3601 : Math.max(5, n)) : 3601;\n    }\n    const ts = Date.parse(s);\n    if (Number.isFinite(ts)) {\n      const diff = Math.ceil((ts - Date.now()) / 1000);\n      return diff > 3600 ? 3601 : Math.max(5, diff);\n    }\n    return null;\n  };\n  let retrySec = parseRetryVal(hdrVal);\n  if (retrySec === null) {\n    const m = rawErrStr.match(/retry[-_ ]?after\\s*[:=]\\s*([^\\r\\n,;]+(?:GMT)?)/i);\n    if (m) retrySec = parseRetryVal(m[1]);\n  }\n\n  return {\n    p_outbox_id: job.outbox_id,\n    p_claim_token: job.claim_token,\n    p_failure_kind: kind,\n    p_error_code: (codeStr ? 'GMAIL_' + codeStr + '_' : 'GMAIL_') + kind.toUpperCase(),\n    p_retry_after_seconds: isRateLimit ? retrySec : null,\n    p_execution_id: String($execution.id ?? '')\n  };\n})() }}",
+        "options": {
+          "timeout": 10000
+        }
+      },
+      "retryOnFail": true,
+      "maxTries": 3,
+      "waitBetweenTries": 2000,
+      "onError": "continueErrorOutput",
+      "credentials": {
+        "supabaseApi": {
+          "id": "SELECT_IN_N8N",
+          "name": "Supabase account"
+        }
+      }
+    },
+    {
+      "id": "71d2222c-b008-47f2-96bc-ecf5ad9abb8c",
+      "name": "Search Sent Gmail by Marker",
+      "type": "n8n-nodes-base.gmail",
+      "typeVersion": 2.2,
+      "position": [
+        1552,
+        1136
+      ],
+      "parameters": {
+        "resource": "message",
+        "operation": "getAll",
+        "returnAll": false,
+        "limit": 5,
+        "simple": true,
+        "filters": {
+          "readStatus": "both",
+          "labelIds": [
+            "SENT"
+          ],
+          "q": "={{ 'in:sent subject:\"' + $('Claim Outbox Job').last().json.marker + '\"' }}"
+        }
+      },
+      "alwaysOutputData": true,
+      "onError": "continueRegularOutput",
+      "webhookId": "a6af6fc6-b2af-49a5-bea4-b9e497c4263c",
+      "credentials": {
+        "gmailOAuth2": {
+          "id": "SELECT_IN_N8N",
+          "name": "Gmail account"
+        }
+      }
+    },
+    {
+      "id": "611db775-755a-45b4-9914-a08e0f0f8e3f",
+      "name": "Evaluate Reconcile Matches",
+      "type": "n8n-nodes-base.set",
+      "typeVersion": 3.5,
+      "position": [
+        1792,
+        1136
+      ],
+      "parameters": {
+        "mode": "manual",
+        "includeOtherFields": false,
+        "assignments": {
+          "assignments": [
+            {
+              "id": "rec-dec",
+              "name": "reconcile",
+              "type": "object",
+              "value": "={{ (() => {\n  const job = $('Claim Outbox Job').last().json;\n  const items = $input.all().map((i) => i.json || {});\n  const errItem = items.find((it) => Boolean(it.error || it.errorMessage));\n  if (errItem) {\n    const rawErr = typeof errItem.error === 'string' ? errItem.error : String(errItem.error?.message || errItem.errorMessage || '');\n    if (/\\b(invalid_grant|invalid_client|unauthorized_client|invalid_token|authError|Authorization failed|Client authentication failed|unknown client|authorization grant[^\\n]{0,120}(invalid|expired|revoked)|refresh token[^\\n]{0,80}(is invalid|invalid|expired|revoked)|failed to refresh[^\\n]{0,40}token|could not get access token)\\b/i.test(rawErr)) {\n      return { decision: 'auth_error', matchCount: 0, matchedMessageId: null, outboxId: job.outbox_id, claimToken: job.claim_token };\n    }\n    return { decision: 'search_error', matchCount: 0, matchedMessageId: null, outboxId: job.outbox_id, claimToken: job.claim_token };\n  }\n  const withId = items.filter((it) => Boolean(it.id));\n  if (withId.length >= 5) {\n    return { decision: 'multiple_matches', matchCount: withId.length, matchedMessageId: null, outboxId: job.outbox_id, claimToken: job.claim_token };\n  }\n  const marker = String(job.marker || '').trim();\n  const targetTo = String(job.recipient_email || '').trim().toLowerCase();\n  const uniq = [];\n  for (let i = 0; i < withId.length; i++) {\n    const it = withId[i];\n    const rawLabels = Array.isArray(it.labels) ? it.labels : (Array.isArray(it.labelIds) ? it.labelIds : null);\n    if (!rawLabels || rawLabels.length === 0) {\n      return { decision: 'search_error', matchCount: 0, matchedMessageId: null, outboxId: job.outbox_id, claimToken: job.claim_token };\n    }\n    const labels = rawLabels.map((l) => String((l && typeof l === 'object') ? (l.id || l.name || '') : l).toUpperCase());\n    if (!labels.includes('SENT') || labels.includes('DRAFT') || labels.includes('TRASH') || labels.includes('SPAM')) continue;\n    const subj = String(it.Subject || it.subject || '').trim();\n    if (!marker || !(subj.startsWith(marker) || (subj.startsWith('New quote request (') && subj.endsWith(marker)))) continue;\n    const toRaw = String(it.To || it.to || '').toLowerCase();\n    const addrs = toRaw.match(/[a-z0-9._%+-]+@[a-z0-9.-]+\\.[a-z]{2,}/gi) || [];\n    if (!addrs.includes(targetTo)) continue;\n    const mid = String(it.id);\n    if (!uniq.includes(mid)) uniq.push(mid);\n  }\n  if (uniq.length === 1) {\n    return { decision: 'reconciled_one', matchCount: 1, matchedMessageId: uniq[0], outboxId: job.outbox_id, claimToken: job.claim_token };\n  }\n  if (uniq.length > 1) {\n    return { decision: 'multiple_matches', matchCount: uniq.length, matchedMessageId: null, outboxId: job.outbox_id, claimToken: job.claim_token };\n  }\n  return { decision: 'not_found', matchCount: 0, matchedMessageId: null, outboxId: job.outbox_id, claimToken: job.claim_token };\n})() }}"
+            }
+          ]
+        },
+        "options": {}
+      },
+      "executeOnce": true
+    },
+    {
+      "id": "905d882a-5476-42f9-836f-07b60c1e922a",
+      "name": "If Exactly One Sent Match",
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2.4,
+      "position": [
+        2032,
+        1136
+      ],
+      "parameters": {
+        "conditions": {
+          "options": {
+            "caseSensitive": true,
+            "leftValue": "",
+            "typeValidation": "strict"
+          },
+          "combinator": "and",
+          "conditions": [
+            {
+              "id": "c-rec-one",
+              "leftValue": "={{ $('Evaluate Reconcile Matches').last().json.reconcile.decision }}",
+              "operator": {
+                "type": "string",
+                "operation": "equals"
+              },
+              "rightValue": "reconciled_one"
+            }
+          ]
+        },
+        "options": {}
+      }
+    },
+    {
+      "id": "4edf8d85-a880-4f92-83ab-4744cd7e9cfd",
+      "name": "Complete Reconciled Job",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.5,
+      "position": [
+        2272,
+        880
+      ],
+      "parameters": {
+        "method": "POST",
+        "url": "https://YOUR_PROJECT_REF.supabase.co/rest/v1/rpc/complete_outbox_job",
+        "authentication": "predefinedCredentialType",
+        "nodeCredentialType": "supabaseApi",
+        "sendBody": true,
+        "contentType": "json",
+        "specifyBody": "json",
+        "jsonBody": "={{ ({ p_outbox_id: $('Evaluate Reconcile Matches').last().json.reconcile.outboxId, p_claim_token: $('Evaluate Reconcile Matches').last().json.reconcile.claimToken, p_provider_message_id: $('Evaluate Reconcile Matches').last().json.reconcile.matchedMessageId, p_reconciled: true, p_execution_id: String($execution.id ?? '') }) }}",
+        "options": {
+          "timeout": 10000
+        }
+      },
+      "retryOnFail": true,
+      "maxTries": 4,
+      "waitBetweenTries": 3000,
+      "onError": "continueErrorOutput",
+      "credentials": {
+        "supabaseApi": {
+          "id": "SELECT_IN_N8N",
+          "name": "Supabase account"
+        }
+      }
+    },
+    {
+      "id": "95865e3d-e808-4f5b-9cec-1904c3417479",
+      "name": "Record Reconcile Outcome",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.5,
+      "position": [
+        2272,
+        1264
+      ],
+      "parameters": {
+        "method": "POST",
+        "url": "https://YOUR_PROJECT_REF.supabase.co/rest/v1/rpc/handle_outbox_failure",
+        "authentication": "predefinedCredentialType",
+        "nodeCredentialType": "supabaseApi",
+        "sendBody": true,
+        "contentType": "json",
+        "specifyBody": "json",
+        "jsonBody": "={{ (() => { const r = $('Evaluate Reconcile Matches').last().json.reconcile; const kind = r.decision === 'multiple_matches' ? 'reconcile_multiple' : (r.decision === 'auth_error' ? 'auth_error' : (r.decision === 'search_error' ? 'reconcile_search_error' : 'reconcile_not_found')); return { p_outbox_id: r.outboxId, p_claim_token: r.claimToken, p_failure_kind: kind, p_error_code: 'RECONCILE_' + r.decision.toUpperCase(), p_retry_after_seconds: null, p_execution_id: String($execution.id ?? '') }; })() }}",
+        "options": {
+          "timeout": 10000
+        }
+      },
+      "retryOnFail": true,
+      "maxTries": 3,
+      "waitBetweenTries": 2000,
+      "onError": "continueErrorOutput",
+      "credentials": {
+        "supabaseApi": {
+          "id": "SELECT_IN_N8N",
+          "name": "Supabase account"
+        }
+      }
+    },
+    {
+      "id": "71930d36-0a78-4332-ab90-2da7710756ec",
+      "name": "Backup Schedule",
+      "type": "n8n-nodes-base.scheduleTrigger",
+      "typeVersion": 1.3,
+      "position": [
+        -320,
+        416
+      ],
+      "parameters": {
+        "rule": {
+          "interval": [
+            {
+              "field": "cronExpression",
+              "expression": "0 7,19 * * *"
+            }
+          ]
+        }
+      }
+    },
+    {
+      "id": "a58451d9-7167-4b4c-9e92-30abb9157bde",
+      "name": "Init Schedule Context",
+      "type": "n8n-nodes-base.set",
+      "typeVersion": 3.5,
+      "position": [
+        -80,
+        416
+      ],
+      "parameters": {
+        "mode": "manual",
+        "includeOtherFields": false,
+        "assignments": {
+          "assignments": [
+            {
+              "id": "s1",
+              "name": "trigger_mode",
+              "type": "string",
+              "value": "schedule"
+            },
+            {
+              "id": "s2",
+              "name": "lease_seconds",
+              "type": "number",
+              "value": 90
+            },
+            {
+              "id": "s3",
+              "name": "max_jobs",
+              "type": "number",
+              "value": 20
+            },
+            {
+              "id": "s4",
+              "name": "stale_minutes",
+              "type": "number",
+              "value": 60
+            }
+          ]
+        },
+        "options": {}
+      }
+    },
+    {
+      "id": "4e335d57-4448-4db9-b63b-d8a5e6d9a69f",
+      "name": "Called by Workflow Trigger",
+      "type": "n8n-nodes-base.executeWorkflowTrigger",
+      "typeVersion": 1.1,
+      "position": [
+        -320,
+        640
+      ],
+      "parameters": {
+        "inputSource": "workflowInputs",
+        "workflowInputs": {
+          "values": [
+            {
+              "name": "lease_seconds",
+              "type": "number"
+            },
+            {
+              "name": "max_jobs",
+              "type": "number"
+            }
+          ]
+        }
+      }
+    },
+    {
+      "id": "d593f545-9fd8-4c5e-b1d6-87aa49a9b068",
+      "name": "Init Subworkflow Context",
+      "type": "n8n-nodes-base.set",
+      "typeVersion": 3.5,
+      "position": [
+        -80,
+        640
+      ],
+      "parameters": {
+        "mode": "manual",
+        "includeOtherFields": false,
+        "assignments": {
+          "assignments": [
+            {
+              "id": "sw1",
+              "name": "trigger_mode",
+              "type": "string",
+              "value": "subworkflow"
+            },
+            {
+              "id": "sw2",
+              "name": "lease_seconds",
+              "type": "number",
+              "value": "={{ (() => { const raw = $json.lease_seconds; const n = typeof raw === 'number' || (typeof raw === 'string' && raw.trim() !== '') ? Number(raw) : NaN; return Number.isFinite(n) ? Math.min(600, Math.max(10, Math.trunc(n))) : 90; })() }}"
+            },
+            {
+              "id": "sw3",
+              "name": "max_jobs",
+              "type": "number",
+              "value": "={{ (() => { const raw = $json.max_jobs; const n = typeof raw === 'number' || (typeof raw === 'string' && raw.trim() !== '') ? Number(raw) : NaN; return Number.isFinite(n) ? Math.min(20, Math.max(1, Math.trunc(n))) : 20; })() }}"
+            },
+            {
+              "id": "sw4",
+              "name": "stale_minutes",
+              "type": "number",
+              "value": 60
+            }
+          ]
+        },
+        "options": {}
+      }
+    },
+    {
+      "id": "f3b1c899-1e8f-4946-99fd-b40fb2fe05c3",
+      "name": "Init Webhook Context",
+      "type": "n8n-nodes-base.set",
+      "typeVersion": 3.5,
+      "position": [
+        -80,
+        864
+      ],
+      "parameters": {
+        "mode": "manual",
+        "includeOtherFields": false,
+        "assignments": {
+          "assignments": [
+            {
+              "id": "wh1",
+              "name": "trigger_mode",
+              "type": "string",
+              "value": "webhook"
+            },
+            {
+              "id": "wh2",
+              "name": "lease_seconds",
+              "type": "number",
+              "value": "={{ (() => { const raw = $json.body?.lease_seconds; const n = typeof raw === 'number' || (typeof raw === 'string' && raw.trim() !== '') ? Number(raw) : NaN; return Number.isFinite(n) ? Math.min(600, Math.max(10, Math.trunc(n))) : 90; })() }}"
+            },
+            {
+              "id": "wh3",
+              "name": "max_jobs",
+              "type": "number",
+              "value": "={{ (() => { const raw = $json.body?.max_jobs; const n = typeof raw === 'number' || (typeof raw === 'string' && raw.trim() !== '') ? Number(raw) : NaN; return Number.isFinite(n) ? Math.min(20, Math.max(1, Math.trunc(n))) : 20; })() }}"
+            },
+            {
+              "id": "wh4",
+              "name": "stale_minutes",
+              "type": "number",
+              "value": 60
+            }
+          ]
+        },
+        "options": {}
+      }
+    },
+    {
+      "id": "ce1811fa-9ba3-4997-9710-950d020920b8",
+      "name": "Prepare Batch Slots",
+      "type": "n8n-nodes-base.set",
+      "typeVersion": 3.5,
+      "position": [
+        160,
+        640
+      ],
+      "parameters": {
+        "mode": "manual",
+        "includeOtherFields": false,
+        "assignments": {
+          "assignments": [
+            {
+              "id": "pb1",
+              "name": "trigger_mode",
+              "type": "string",
+              "value": "={{ String($json.trigger_mode || 'schedule') }}"
+            },
+            {
+              "id": "pb2",
+              "name": "lease_seconds",
+              "type": "number",
+              "value": "={{ Math.min(600, Math.max(10, Math.trunc(Number($json.lease_seconds || 90)))) }}"
+            },
+            {
+              "id": "pb3",
+              "name": "max_jobs",
+              "type": "number",
+              "value": "={{ Math.min(20, Math.max(1, Math.trunc(Number($json.max_jobs || 20)))) }}"
+            },
+            {
+              "id": "pb4",
+              "name": "stale_minutes",
+              "type": "number",
+              "value": "={{ Math.max(1, Math.trunc(Number($json.stale_minutes || 60))) }}"
+            },
+            {
+              "id": "pb5",
+              "name": "slots",
+              "type": "array",
+              "value": "={{ (() => { const cap = Math.min(20, Math.max(1, Math.trunc(Number($json.max_jobs || 20)))); const arr = []; for (let i = 1; i <= cap; i++) arr.push(i); return arr; })() }}"
+            }
+          ]
+        },
+        "options": {}
+      }
+    },
+    {
+      "id": "1e9abf5d-a191-4d79-bed1-f6c176fcfb48",
+      "name": "Split Batch Slots",
+      "type": "n8n-nodes-base.splitOut",
+      "typeVersion": 1,
+      "position": [
+        384,
+        640
+      ],
+      "parameters": {
+        "fieldToSplitOut": "slots",
+        "options": {}
+      }
+    },
+    {
+      "id": "0d855d90-ee56-4481-9b51-32ddd497e3af",
+      "name": "Loop Over Batch Slots",
+      "type": "n8n-nodes-base.splitInBatches",
+      "typeVersion": 3,
+      "position": [
+        608,
+        640
+      ],
+      "parameters": {
+        "batchSize": 1,
+        "options": {
+          "reset": false
+        }
+      }
+    },
+    {
+      "id": "eae76dac-d500-4f2c-89ee-3d8e0cb83d64",
+      "name": "Build Gmail Raw Payload",
+      "type": "n8n-nodes-base.set",
+      "typeVersion": 3.5,
+      "position": [
+        1792,
+        96
+      ],
+      "parameters": {
+        "mode": "manual",
+        "includeOtherFields": false,
+        "assignments": {
+          "assignments": [
+            {
+              "id": "gm1",
+              "name": "raw",
+              "type": "string",
+              "value": "={{ (() => {\n  const job = $('Claim Outbox Job').last().json;\n  const to = String(job.recipient_email || '').replace(/[\\r\\n]+/g, '').trim();\n  const subject = ('New quote request (' + String(job.urgency || 'normal').slice(0, 20) + ') ' + String(job.marker || '')).replace(/[\\r\\n]+/g, ' ').slice(0, 200);\n  const textBody = 'Customer: ' + String(job.customer_name || '') + ' (' + String(job.customer_email || '') + ')\\r\\nService address: ' + String(job.service_address || '') + '\\r\\nIssue: ' + String(job.issue_summary || '') + '\\r\\nUrgency: ' + String(job.urgency || '') + '\\r\\nSource: ' + String(job.source || '') + '\\r\\n\\r\\nIndependent sandbox demo (synthetic data)\\r\\nSubmission ID: ' + String(job.submission_id || '') + '\\r\\nOutbox Marker: ' + String(job.marker || '');\n  const utf8Bytes = (str) => {\n    const out = [];\n    for (let i = 0; i < str.length; i++) {\n      let cp = str.charCodeAt(i);\n      if (cp >= 0xD800 && cp <= 0xDBFF && i + 1 < str.length) {\n        const lo = str.charCodeAt(i + 1);\n        if (lo >= 0xDC00 && lo <= 0xDFFF) {\n          cp = 0x10000 + ((cp - 0xD800) << 10) + (lo - 0xDC00);\n          i++;\n        }\n      }\n      if (cp < 0x80) { out.push(cp); }\n      else if (cp < 0x800) { out.push(0xC0 | (cp >> 6), 0x80 | (cp & 0x3F)); }\n      else if (cp < 0x10000) { out.push(0xE0 | (cp >> 12), 0x80 | ((cp >> 6) & 0x3F), 0x80 | (cp & 0x3F)); }\n      else { out.push(0xF0 | (cp >> 18), 0x80 | ((cp >> 12) & 0x3F), 0x80 | ((cp >> 6) & 0x3F), 0x80 | (cp & 0x3F)); }\n    }\n    return out;\n  };\n  const b64 = (bytes, urlSafe) => {\n    const alphabet = urlSafe ? 'ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789-_' : 'ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/';\n    let res = '';\n    for (let i = 0; i < bytes.length; i += 3) {\n      const a = bytes[i];\n      const b = i + 1 < bytes.length ? bytes[i + 1] : 0;\n      const c = i + 2 < bytes.length ? bytes[i + 2] : 0;\n      const n = (a << 16) | (b << 8) | c;\n      res += alphabet[(n >> 18) & 63] + alphabet[(n >> 12) & 63];\n      res += (i + 1 < bytes.length) ? alphabet[(n >> 6) & 63] : (urlSafe ? '' : '=');\n      res += (i + 2 < bytes.length) ? alphabet[n & 63] : (urlSafe ? '' : '=');\n    }\n    return res;\n  };\n  const bodyB64Raw = b64(utf8Bytes(textBody), false);\n  const bodyB64 = bodyB64Raw.match(/.{1,76}/g)?.join('\\r\\n') || '';\n  const mime = 'To: ' + to + '\\r\\nSubject: ' + subject + '\\r\\nMIME-Version: 1.0\\r\\nContent-Type: text/plain; charset=\"UTF-8\"\\r\\nContent-Transfer-Encoding: base64\\r\\n\\r\\n' + bodyB64;\n  return b64(utf8Bytes(mime), true);\n})() }}"
+            },
+            {
+              "id": "gm2",
+              "name": "subject",
+              "type": "string",
+              "value": "={{ ('New quote request (' + String($('Claim Outbox Job').last().json.urgency || 'normal').slice(0, 20) + ') ' + String($('Claim Outbox Job').last().json.marker || '')).replace(/[\\r\\n]+/g, ' ').slice(0, 200) }}"
+            }
+          ]
+        },
+        "options": {}
+      }
+    },
+    {
+      "id": "8abff8fb-f201-4e4f-8d23-67a260b71b22",
+      "name": "Send Quote Alert Gmail API",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.5,
+      "position": [
+        2032,
+        96
+      ],
+      "parameters": {
+        "method": "POST",
+        "url": "https://gmail.googleapis.com/gmail/v1/users/me/messages/send",
+        "authentication": "predefinedCredentialType",
+        "nodeCredentialType": "gmailOAuth2",
+        "sendBody": true,
+        "contentType": "json",
+        "specifyBody": "json",
+        "jsonBody": "={{ ({ raw: $('Build Gmail Raw Payload').last().json.raw }) }}",
+        "options": {
+          "timeout": 20000,
+          "response": {
+            "response": {
+              "fullResponse": true,
+              "neverError": true,
+              "responseFormat": "json"
+            }
+          }
+        }
+      },
+      "onError": "continueErrorOutput",
+      "retryOnFail": false,
+      "credentials": {
+        "gmailOAuth2": {
+          "id": "SELECT_IN_N8N",
+          "name": "Gmail account"
+        }
+      }
+    },
+    {
+      "id": "ec2e94b3-f61e-4239-9feb-dc199434700c",
+      "name": "If Gmail HTTP 2xx With Message ID",
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2.4,
+      "position": [
+        2272,
+        96
+      ],
+      "parameters": {
+        "conditions": {
+          "options": {
+            "caseSensitive": true,
+            "leftValue": "",
+            "typeValidation": "strict"
+          },
+          "combinator": "and",
+          "conditions": [
+            {
+              "id": "g-ok",
+              "leftValue": "={{ Number($json.statusCode) >= 200 && Number($json.statusCode) < 300 && typeof $json.body?.id === 'string' && $json.body.id.trim().length > 0 }}",
+              "operator": {
+                "type": "boolean",
+                "operation": "true",
+                "singleValue": true
+              }
+            }
+          ]
+        },
+        "options": {}
+      }
+    },
+    {
+      "id": "547af793-048f-4b8b-b199-6a3e2186b628",
+      "name": "Claim Due Owner Alerts",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.5,
+      "position": [
+        1328,
+        1490
+      ],
+      "parameters": {
+        "method": "POST",
+        "url": "https://YOUR_PROJECT_REF.supabase.co/rest/v1/rpc/claim_due_owner_alerts",
+        "authentication": "predefinedCredentialType",
+        "nodeCredentialType": "supabaseApi",
+        "sendBody": true,
+        "contentType": "json",
+        "specifyBody": "json",
+        "jsonBody": "={{ ({ p_execution_id: String($execution.id ?? ''), p_stale_minutes: $('Prepare Batch Slots').first().json.stale_minutes, p_limit: 20, p_lease_seconds: 120 }) }}",
+        "options": {
+          "timeout": 15000
+        }
+      },
+      "disabled": false,
+      "onError": "continueErrorOutput",
+      "retryOnFail": false,
+      "executeOnce": true,
+      "credentials": {
+        "supabaseApi": {
+          "id": "SELECT_IN_N8N",
+          "name": "Supabase account"
+        }
+      }
+    },
+    {
+      "id": "43a6d009-f541-4d47-b196-b9d909c9c539",
+      "name": "If Owner Alerts Due",
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2.4,
+      "position": [
+        1568,
+        1740
+      ],
+      "parameters": {
+        "conditions": {
+          "options": {
+            "caseSensitive": true,
+            "leftValue": "",
+            "typeValidation": "strict"
+          },
+          "combinator": "and",
+          "conditions": [
+            {
+              "id": "c-alerts",
+              "leftValue": "={{ Number($json.claimed_count ?? 0) > 0 }}",
+              "operator": {
+                "type": "boolean",
+                "operation": "true",
+                "singleValue": true
+              }
+            }
+          ]
+        },
+        "options": {}
+      }
+    },
+    {
+      "id": "39cc5468-98d9-4877-8f67-e20da038ea3f",
+      "name": "Split Owner Alerts",
+      "type": "n8n-nodes-base.splitOut",
+      "typeVersion": 1,
+      "position": [
+        1808,
+        1590
+      ],
+      "parameters": {
+        "fieldToSplitOut": "alerts",
+        "options": {}
+      }
+    },
+    {
+      "id": "28065ef2-437d-4a10-8d43-9a1733de2604",
+      "name": "Send Owner Alert Separate Channel",
+      "type": "n8n-nodes-base.discord",
+      "typeVersion": 2,
+      "position": [
+        2048,
+        1590
+      ],
+      "parameters": {
+        "authentication": "webhook",
+        "operation": "sendLegacy",
+        "content": "={{ (() => { const execId = String($execution.id ?? ''); const summary = '[Flagship1 Outbox Alert] reason=' + String($json.alert_reason || 'unknown') + ' status=' + String($json.outbox_status || 'unknown') + ' outbox_id=' + String($json.outbox_id || 'unknown') + ' error=' + String($json.last_error_code || 'none') + ' attempts=' + String($json.send_attempts ?? 0) + ' age_min=' + String($json.age_minutes ?? 0) + ' exec=' + execId; return summary; })() }}",
+        "options": {
+          "wait": true
+        }
+      },
+      "disabled": false,
+      "onError": "continueErrorOutput",
+      "retryOnFail": true,
+      "maxTries": 2,
+      "waitBetweenTries": 3000,
+      "webhookId": "06af14b6-0f33-4cf5-a913-c41b6f8aacf7",
+      "credentials": {
+        "discordWebhookApi": {
+          "id": "SELECT_IN_N8N",
+          "name": "Discord alerts"
+        }
+      }
+    },
+    {
+      "id": "622ac1db-6d22-4164-bde2-b47844789c9d",
+      "name": "If Owner Alert HTTP 2xx",
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2.4,
+      "position": [
+        2288,
+        1590
+      ],
+      "parameters": {
+        "conditions": {
+          "options": {
+            "caseSensitive": true,
+            "leftValue": "",
+            "typeValidation": "strict"
+          },
+          "combinator": "and",
+          "conditions": [
+            {
+              "id": "c-a2xx",
+              "leftValue": "={{ Boolean($json.id) }}",
+              "operator": {
+                "type": "boolean",
+                "operation": "true",
+                "singleValue": true
+              }
+            }
+          ]
+        },
+        "options": {}
+      }
+    },
+    {
+      "id": "4de0aee2-e52b-4b2a-a42d-28ab3fa1a1a9",
+      "name": "Mark Owner Alert Sent",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.5,
+      "position": [
+        2528,
+        1470
+      ],
+      "parameters": {
+        "method": "POST",
+        "url": "https://YOUR_PROJECT_REF.supabase.co/rest/v1/rpc/mark_owner_alert_sent",
+        "authentication": "predefinedCredentialType",
+        "nodeCredentialType": "supabaseApi",
+        "sendBody": true,
+        "contentType": "json",
+        "specifyBody": "json",
+        "jsonBody": "={{ ({ p_outbox_id: $('Split Owner Alerts').item.json.outbox_id, p_alert_claim_token: $('Split Owner Alerts').item.json.alert_claim_token, p_provider_alert_id: String($json.id ?? '').slice(0, 200) || null, p_execution_id: String($execution.id ?? '') }) }}",
+        "options": {
+          "timeout": 10000
+        }
+      },
+      "onError": "continueErrorOutput",
+      "retryOnFail": true,
+      "maxTries": 3,
+      "waitBetweenTries": 2000,
+      "credentials": {
+        "supabaseApi": {
+          "id": "SELECT_IN_N8N",
+          "name": "Supabase account"
+        }
+      }
+    },
+    {
+      "id": "24f938df-30da-49ea-b019-8908ac6dd466",
+      "name": "Release Failed Owner Alert",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.5,
+      "position": [
+        2528,
+        1710
+      ],
+      "parameters": {
+        "method": "POST",
+        "url": "https://YOUR_PROJECT_REF.supabase.co/rest/v1/rpc/release_owner_alert_failure",
+        "authentication": "predefinedCredentialType",
+        "nodeCredentialType": "supabaseApi",
+        "sendBody": true,
+        "contentType": "json",
+        "specifyBody": "json",
+        "jsonBody": "={{ ({ p_outbox_id: $('Split Owner Alerts').item.json.outbox_id, p_alert_claim_token: $('Split Owner Alerts').item.json.alert_claim_token, p_error_code: typeof $json.statusCode === 'number' ? ('ALERT_HTTP_' + $json.statusCode) : 'ALERT_NETWORK_ERROR', p_execution_id: String($execution.id ?? '') }) }}",
+        "options": {
+          "timeout": 10000
+        }
+      },
+      "onError": "continueErrorOutput",
+      "retryOnFail": true,
+      "maxTries": 3,
+      "waitBetweenTries": 2000,
+      "credentials": {
+        "supabaseApi": {
+          "id": "SELECT_IN_N8N",
+          "name": "Supabase account"
+        }
+      }
+    },
+    {
+      "id": "c0afdae1-741d-4727-9426-89f877ca87ff",
+      "name": "Merge Alert Outcomes",
+      "type": "n8n-nodes-base.merge",
+      "typeVersion": 3.2,
+      "position": [
+        2768,
+        1590
+      ],
+      "parameters": {
+        "mode": "append"
+      }
+    },
+    {
+      "id": "61c06fb5-4e3c-4a3a-984d-304439b2f089",
+      "name": "If Any Alert Delivery Failed",
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2.4,
+      "position": [
+        2992,
+        1590
+      ],
+      "parameters": {
+        "conditions": {
+          "options": {
+            "caseSensitive": true,
+            "leftValue": "",
+            "typeValidation": "strict"
+          },
+          "combinator": "and",
+          "conditions": [
+            {
+              "id": "c-afail",
+              "leftValue": "={{ $input.all().some((it) => it.json?.marked_alerted === false || it.json?.released === true) }}",
+              "operator": {
+                "type": "boolean",
+                "operation": "true",
+                "singleValue": true
+              }
+            }
+          ]
+        },
+        "options": {}
+      },
+      "executeOnce": true
+    },
+    {
+      "id": "bad5bf61-a4d2-4f20-91ab-4e1c316199e9",
+      "name": "Build Batch Summary",
+      "type": "n8n-nodes-base.set",
+      "typeVersion": 3.5,
+      "position": [
+        3232,
+        2010
+      ],
+      "parameters": {
+        "mode": "manual",
+        "includeOtherFields": false,
+        "assignments": {
+          "assignments": [
+            {
+              "id": "bs1",
+              "name": "summary",
+              "type": "object",
+              "value": "={{ ({ ok: true, trigger_mode: $('Prepare Batch Slots').first().json.trigger_mode, max_jobs: $('Prepare Batch Slots').first().json.max_jobs, alerts_claimed: Number($('Claim Due Owner Alerts').first().json.claimed_count ?? 0), execution_id: String($execution.id ?? '') }) }}"
+            }
+          ]
+        },
+        "options": {}
+      },
+      "executeOnce": true
+    },
+    {
+      "id": "168d957f-af1f-4d67-8691-0d5326d0fbf6",
+      "name": "If Webhook Trigger Success",
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2.4,
+      "position": [
+        3456,
+        2010
+      ],
+      "parameters": {
+        "conditions": {
+          "options": {
+            "caseSensitive": true,
+            "leftValue": "",
+            "typeValidation": "strict"
+          },
+          "combinator": "and",
+          "conditions": [
+            {
+              "id": "c-whs",
+              "leftValue": "={{ $('Prepare Batch Slots').first().json.trigger_mode }}",
+              "operator": {
+                "type": "string",
+                "operation": "equals"
+              },
+              "rightValue": "webhook"
+            }
+          ]
+        },
+        "options": {}
+      }
+    },
+    {
+      "id": "126d427c-0ac4-4b2a-aa2f-906941380f50",
+      "name": "Respond Batch Summary",
+      "type": "n8n-nodes-base.respondToWebhook",
+      "typeVersion": 1.5,
+      "position": [
+        3696,
+        1978
+      ],
+      "parameters": {
+        "respondWith": "json",
+        "responseBody": "={{ $('Build Batch Summary').first().json.summary }}",
+        "options": {
+          "responseCode": 200
+        }
+      }
+    },
+    {
+      "id": "ed3cd2d2-1711-43ce-8b3e-a846a56b4f3c",
+      "name": "Handle Fatal Worker Error",
+      "type": "n8n-nodes-base.set",
+      "typeVersion": 3.5,
+      "position": [
+        3232,
+        640
+      ],
+      "parameters": {
+        "mode": "manual",
+        "includeOtherFields": false,
+        "assignments": {
+          "assignments": [
+            {
+              "id": "fe1",
+              "name": "trigger_mode",
+              "type": "string",
+              "value": "={{ $('Prepare Batch Slots').first().json.trigger_mode }}"
+            },
+            {
+              "id": "fe2",
+              "name": "fatal_error_code",
+              "type": "string",
+              "value": "={{ (() => { if ($json.marked_alerted === false || $json.released === true) return 'AlertChannelError'; const msg = String($json.error?.message || $json.error || $json.message || ''); if (/timeout|ETIMEDOUT/i.test(msg)) return 'TimeoutError:504'; if (/429|rate limit/i.test(msg)) return 'RateLimitError:503'; return 'DatabaseError:502'; })() }}"
+            }
+          ]
+        },
+        "options": {}
+      },
+      "executeOnce": true
+    },
+    {
+      "id": "d7f75e36-4f7a-4903-bae8-a45763dd05ad",
+      "name": "If Webhook Trigger Error",
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2.4,
+      "position": [
+        3456,
+        640
+      ],
+      "parameters": {
+        "conditions": {
+          "options": {
+            "caseSensitive": true,
+            "leftValue": "",
+            "typeValidation": "strict"
+          },
+          "combinator": "and",
+          "conditions": [
+            {
+              "id": "c-whe",
+              "leftValue": "={{ $json.trigger_mode }}",
+              "operator": {
+                "type": "string",
+                "operation": "equals"
+              },
+              "rightValue": "webhook"
+            }
+          ]
+        },
+        "options": {}
+      }
+    },
+    {
+      "id": "d669e0bb-ac1d-41dd-991f-da2a05bdc749",
+      "name": "Stop Worker With Error",
+      "type": "n8n-nodes-base.stopAndError",
+      "typeVersion": 1,
+      "position": [
+        3936,
+        640
+      ],
+      "parameters": {
+        "errorType": "errorMessage",
+        "errorMessage": "={{ $('Handle Fatal Worker Error').first().json.fatal_error_code }}"
+      }
+    }
+  ],
+  "connections": {
+    "Claim Outbox Job": {
+      "main": [
+        [
+          {
+            "node": "Route Claim Action",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Handle Fatal Worker Error",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Route Claim Action": {
+      "main": [
+        [
+          {
+            "node": "Mark Send Started Barrier",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Search Sent Gmail by Marker",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Claim Due Owner Alerts",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Mark Send Started Barrier": {
+      "main": [
+        [
+          {
+            "node": "If Fencing Token Valid",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Handle Fatal Worker Error",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Search Sent Gmail by Marker": {
+      "main": [
+        [
+          {
+            "node": "Evaluate Reconcile Matches",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Evaluate Reconcile Matches": {
+      "main": [
+        [
+          {
+            "node": "If Exactly One Sent Match",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "If Exactly One Sent Match": {
+      "main": [
+        [
+          {
+            "node": "Complete Reconciled Job",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Record Reconcile Outcome",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Init Schedule Context": {
+      "main": [
+        [
+          {
+            "node": "Prepare Batch Slots",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Called by Workflow Trigger": {
+      "main": [
+        [
+          {
+            "node": "Init Subworkflow Context",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Init Subworkflow Context": {
+      "main": [
+        [
+          {
+            "node": "Prepare Batch Slots",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Trigger Outbox Worker": {
+      "main": [
+        [
+          {
+            "node": "Init Webhook Context",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Init Webhook Context": {
+      "main": [
+        [
+          {
+            "node": "Prepare Batch Slots",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Prepare Batch Slots": {
+      "main": [
+        [
+          {
+            "node": "Split Batch Slots",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Split Batch Slots": {
+      "main": [
+        [
+          {
+            "node": "Loop Over Batch Slots",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Loop Over Batch Slots": {
+      "main": [
+        [
+          {
+            "node": "Claim Due Owner Alerts",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Claim Outbox Job",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "If Fencing Token Valid": {
+      "main": [
+        [
+          {
+            "node": "Build Gmail Raw Payload",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Loop Over Batch Slots",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Build Gmail Raw Payload": {
+      "main": [
+        [
+          {
+            "node": "Send Quote Alert Gmail API",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Send Quote Alert Gmail API": {
+      "main": [
+        [
+          {
+            "node": "If Gmail HTTP 2xx With Message ID",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Classify and Record Send Failure",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "If Gmail HTTP 2xx With Message ID": {
+      "main": [
+        [
+          {
+            "node": "Complete Sent Outbox Job",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Classify and Record Send Failure",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Complete Sent Outbox Job": {
+      "main": [
+        [
+          {
+            "node": "Loop Over Batch Slots",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Handle Fatal Worker Error",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Classify and Record Send Failure": {
+      "main": [
+        [
+          {
+            "node": "Loop Over Batch Slots",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Handle Fatal Worker Error",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Complete Reconciled Job": {
+      "main": [
+        [
+          {
+            "node": "Loop Over Batch Slots",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Handle Fatal Worker Error",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Record Reconcile Outcome": {
+      "main": [
+        [
+          {
+            "node": "Loop Over Batch Slots",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Handle Fatal Worker Error",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Claim Due Owner Alerts": {
+      "main": [
+        [
+          {
+            "node": "If Owner Alerts Due",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Handle Fatal Worker Error",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "If Owner Alerts Due": {
+      "main": [
+        [
+          {
+            "node": "Split Owner Alerts",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Build Batch Summary",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Split Owner Alerts": {
+      "main": [
+        [
+          {
+            "node": "Send Owner Alert Separate Channel",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Send Owner Alert Separate Channel": {
+      "main": [
+        [
+          {
+            "node": "If Owner Alert HTTP 2xx",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Release Failed Owner Alert",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "If Owner Alert HTTP 2xx": {
+      "main": [
+        [
+          {
+            "node": "Mark Owner Alert Sent",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Release Failed Owner Alert",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Mark Owner Alert Sent": {
+      "main": [
+        [
+          {
+            "node": "Merge Alert Outcomes",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Handle Fatal Worker Error",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Release Failed Owner Alert": {
+      "main": [
+        [
+          {
+            "node": "Merge Alert Outcomes",
+            "type": "main",
+            "index": 1
+          }
+        ],
+        [
+          {
+            "node": "Handle Fatal Worker Error",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Merge Alert Outcomes": {
+      "main": [
+        [
+          {
+            "node": "If Any Alert Delivery Failed",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "If Any Alert Delivery Failed": {
+      "main": [
+        [
+          {
+            "node": "Handle Fatal Worker Error",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Build Batch Summary",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Build Batch Summary": {
+      "main": [
+        [
+          {
+            "node": "If Webhook Trigger Success",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "If Webhook Trigger Success": {
+      "main": [
+        [
+          {
+            "node": "Respond Batch Summary",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Handle Fatal Worker Error": {
+      "main": [
+        [
+          {
+            "node": "If Webhook Trigger Error",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "If Webhook Trigger Error": {
+      "main": [
+        [
+          {
+            "node": "Respond Worker Error",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Stop Worker With Error",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Respond Worker Error": {
+      "main": [
+        [
+          {
+            "node": "Stop Worker With Error",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Backup Schedule": {
+      "main": [
+        [
+          {
+            "node": "Init Schedule Context",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    }
+  },
+  "settings": {
+    "errorWorkflow": "SELECT_ERROR_LOG_WORKFLOW",
+    "saveDataErrorExecution": "none",
+    "saveDataSuccessExecution": "none",
+    "saveManualExecutions": false,
+    "saveExecutionProgress": false,
+    "executionOrder": "v1",
+    "timezone": "Asia/Ho_Chi_Minh"
+  },
+  "nodeGroups": [
+    {
+      "id": "62f4f482-0a79-4830-9042-d268b3480443",
+      "name": "Reconcile sent Gmail",
+      "description": "Searches SENT mailbox by outbox UUID with readStatus=both; never auto-resends on 0 matches",
+      "nodeIds": [
+        "71d2222c-b008-47f2-96bc-ecf5ad9abb8c",
+        "611db775-755a-45b4-9914-a08e0f0f8e3f",
+        "905d882a-5476-42f9-836f-07b60c1e922a"
+      ]
+    }
+  ]
+}

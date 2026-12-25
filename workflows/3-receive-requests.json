@@ -1,0 +1,428 @@
+{
+  "name": "Ingest quote webhook with atomic outbox",
+  "nodes": [
+    {
+      "parameters": {
+        "httpMethod": "POST",
+        "path": "flagship1-quote-intake",
+        "authentication": "headerAuth",
+        "responseMode": "responseNode",
+        "options": {}
+      },
+      "id": "9a34d610-70db-48a6-9f95-8ad6d8224ff4",
+      "name": "Receive Quote Webhook",
+      "type": "n8n-nodes-base.webhook",
+      "typeVersion": 2.3,
+      "position": [
+        16,
+        144
+      ],
+      "webhookId": "55e7cacd-96e8-45b4-b9f3-0fe86b8a8745",
+      "disabled": false,
+      "credentials": {
+        "httpHeaderAuth": {
+          "id": "SELECT_IN_N8N",
+          "name": "Intake key"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "assignments": {
+          "assignments": [
+            {
+              "id": "v1",
+              "name": "result",
+              "value": "={{ (() => {\n  const raw = $json.body;\n  const isPlainObj = Boolean(raw) && typeof raw === 'object' && !Array.isArray(raw);\n  const body = isPlainObj ? raw : {};\n  const errors = [];\n  const ALLOWED_KEYS = ['submission_id', 'customer_name', 'customer_email', 'service_address', 'issue_summary', 'urgency'];\n  const REQUIRED_SCHEMA = {\n    type: 'object',\n    properties: {\n      submission_id: { type: 'string', minLength: 1, maxLength: 128, pattern: '^[!-~]+$', description: 'Unique ASCII client submission identifier' },\n      customer_name: { type: 'string', minLength: 1, maxLength: 200, description: 'Customer full name (single line, no control chars)' },\n      customer_email: { type: 'string', minLength: 5, maxLength: 254, description: 'Single valid customer email address' },\n      service_address: { type: 'string', minLength: 1, maxLength: 400, description: 'Service street address (single line, no control chars)' },\n      issue_summary: { type: 'string', minLength: 1, maxLength: 2000, description: 'Brief repair issue description' },\n      urgency: { type: 'string', enum: ['low', 'normal', 'urgent'], description: 'Optional urgency tier' }\n    },\n    required: ['submission_id', 'customer_name', 'customer_email', 'service_address', 'issue_summary'],\n    additionalProperties: false\n  };\n\n  const hasLoneSurrogate = (s) => {\n    for (let i = 0; i < s.length; i++) {\n      const c = s.charCodeAt(i);\n      if (c >= 0xD800 && c <= 0xDBFF) {\n        const next = s.charCodeAt(i + 1);\n        if (!(next >= 0xDC00 && next <= 0xDFFF)) return true;\n        i++;\n      } else if (c >= 0xDC00 && c <= 0xDFFF) {\n        return true;\n      }\n    }\n    return false;\n  };\n  const hasBadSingleLine = (s) => /[\\u0000-\\u001F\\u007F\\u202A-\\u202E\\u2066-\\u2069]/.test(s) || hasLoneSurrogate(s);\n  const hasBadMultiLine = (s) => /[\\u0000-\\u0008\\u000B\\u000C\\u000E-\\u001F\\u007F\\u202A-\\u202E\\u2066-\\u2069]/.test(s) || hasLoneSurrogate(s);\n  const isValidEmail = (s) => {\n    if (s.length < 5 || s.length > 254) return false;\n    if (/[\\u0000-\\u001F\\u007F\\s,;<>()[\\]\\\\\"]/.test(s)) return false;\n    if (s.includes('..')) return false;\n    const parts = s.split('@');\n    if (parts.length !== 2 || !parts[0] || !parts[1]) return false;\n    if (parts[0].startsWith('.') || parts[0].endsWith('.')) return false;\n    return /^[A-Za-z0-9-]+(\\.[A-Za-z0-9-]+)*\\.[A-Za-z]{2,}$/.test(parts[1]);\n  };\n\n  if (!isPlainObj) {\n    errors.push({ p: '_body', m: 'Request body must be a JSON object' });\n  } else {\n    const keys = Object.keys(body);\n    const extra = keys.filter((k) => !ALLOWED_KEYS.includes(k));\n    if (extra.length > 0) {\n      errors.push({ p: '_additionalProperties', m: 'Unexpected field count: ' + extra.length });\n    }\n  }\n\n  const rawSub = body.submission_id;\n  const subTrim = typeof rawSub === 'string' ? rawSub.trim() : '';\n  const hasSubId = typeof rawSub === 'string' && subTrim.length >= 1 && subTrim.length <= 128 && !hasBadSingleLine(rawSub) && /^[!-~]+$/.test(subTrim);\n  if (!hasSubId) errors.push({ p: 'submission_id', m: 'Required printable ASCII string (1..128 chars, no spaces/control chars)' });\n\n  const rawName = body.customer_name;\n  const nameNorm = typeof rawName === 'string' ? rawName.trim().normalize('NFC') : '';\n  if (typeof rawName !== 'string' || hasBadSingleLine(rawName) || nameNorm.length < 1 || nameNorm.length > 200) {\n    errors.push({ p: 'customer_name', m: 'Required single-line string (1..200 chars, no control chars)' });\n  }\n\n  const rawEmail = body.customer_email;\n  const emailNorm = typeof rawEmail === 'string' ? rawEmail.trim().toLowerCase() : '';\n  if (typeof rawEmail !== 'string' || hasBadSingleLine(rawEmail) || !isValidEmail(emailNorm)) {\n    errors.push({ p: 'customer_email', m: 'Required valid single email address (5..254 chars)' });\n  }\n\n  const rawAddr = body.service_address;\n  const addrNorm = typeof rawAddr === 'string' ? rawAddr.trim().normalize('NFC') : '';\n  if (typeof rawAddr !== 'string' || hasBadSingleLine(rawAddr) || addrNorm.length < 1 || addrNorm.length > 400) {\n    errors.push({ p: 'service_address', m: 'Required single-line string (1..400 chars, no control chars)' });\n  }\n\n  const rawIssue = body.issue_summary;\n  const issueNorm = typeof rawIssue === 'string' ? rawIssue.trim().normalize('NFC') : '';\n  if (typeof rawIssue !== 'string' || hasBadMultiLine(rawIssue) || issueNorm.length < 1 || issueNorm.length > 2000) {\n    errors.push({ p: 'issue_summary', m: 'Required string (1..2000 chars, no null/control chars)' });\n  }\n\n  let urgencyNorm = 'normal';\n  if (body.urgency !== undefined) {\n    if (typeof body.urgency !== 'string' || hasBadSingleLine(body.urgency)) {\n      errors.push({ p: 'urgency', m: 'Must be a string: low, normal, or urgent' });\n    } else {\n      urgencyNorm = body.urgency.trim().toLowerCase();\n      if (!['low', 'normal', 'urgent'].includes(urgencyNorm)) {\n        errors.push({ p: 'urgency', m: 'Must be one of: low, normal, urgent' });\n      }\n    }\n  }\n\n  const fpSrc = typeof raw === 'undefined' ? 'undefined' : JSON.stringify(raw);\n  let h1 = 0x811c9dc5;\n  for (let i = 0; i < fpSrc.length; i++) {\n    h1 ^= fpSrc.charCodeAt(i);\n    h1 = Math.imul(h1, 0x01000193);\n  }\n  const fingerprint = 'fnv32:' + (h1 >>> 0).toString(16).padStart(8, '0');\n\n  if (errors.length === 0) {\n    return {\n      valid: true,\n      hasSubmissionId: true,\n      reasonCode: null,\n      validationError: null,\n      details: {},\n      fingerprint,\n      normalized: {\n        submission_id: subTrim,\n        customer_name: nameNorm,\n        customer_email: emailNorm,\n        service_address: addrNorm,\n        issue_summary: issueNorm,\n        urgency: urgencyNorm\n      }\n    };\n  }\n  const details = {};\n  for (let i = 0; i < errors.length; i++) {\n    if (!(errors[i].p in details)) details[errors[i].p] = errors[i].m;\n  }\n  return {\n    valid: false,\n    hasSubmissionId: hasSubId,\n    reasonCode: hasSubId ? 'invalid_schema' : 'missing_submission_id',\n    validationError: 'Validation failed (' + errors.length + ' issue(s))',\n    details,\n    requiredSchema: REQUIRED_SCHEMA,\n    fingerprint,\n    normalized: null\n  };\n})() }}",
+              "type": "object"
+            }
+          ]
+        },
+        "options": {}
+      },
+      "id": "3a46c114-fee6-4ec4-9a96-38c18a855a1c",
+      "name": "Validate Quote Payload",
+      "type": "n8n-nodes-base.set",
+      "typeVersion": 3.5,
+      "position": [
+        272,
+        272
+      ]
+    },
+    {
+      "parameters": {
+        "conditions": {
+          "options": {
+            "caseSensitive": true,
+            "leftValue": "",
+            "typeValidation": "strict",
+            "version": 1
+          },
+          "combinator": "and",
+          "conditions": [
+            {
+              "id": "c-valid",
+              "leftValue": "={{ $('Validate Quote Payload').item.json.result.valid }}",
+              "operator": {
+                "type": "boolean",
+                "operation": "true",
+                "singleValue": true
+              }
+            }
+          ]
+        },
+        "options": {}
+      },
+      "id": "2096f5cc-a517-489b-82e9-4d4cdb50411c",
+      "name": "If Payload Valid",
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2.4,
+      "position": [
+        496,
+        272
+      ]
+    },
+    {
+      "parameters": {
+        "method": "POST",
+        "url": "https://YOUR_PROJECT_REF.supabase.co/rest/v1/rpc/ingest_quote_request",
+        "authentication": "predefinedCredentialType",
+        "nodeCredentialType": "supabaseApi",
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "={{ (() => { const n = $('Validate Quote Payload').item.json.result.normalized; return { p_source: 'web_quote_form', p_submission_id: n.submission_id, p_customer_name: n.customer_name, p_customer_email: n.customer_email, p_service_address: n.service_address, p_issue_summary: n.issue_summary, p_urgency: n.urgency, p_recipient_email: 'YOUR_ALERT_EMAIL', p_execution_id: String($execution.id ?? '') }; })() }}",
+        "options": {
+          "timeout": 15000
+        }
+      },
+      "id": "36056372-15a1-48e1-8937-9594753a9ded",
+      "name": "Ingest Quote Atomic Outbox",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.5,
+      "position": [
+        752,
+        -32
+      ],
+      "retryOnFail": true,
+      "maxTries": 3,
+      "waitBetweenTries": 3000,
+      "onError": "continueErrorOutput",
+      "credentials": {
+        "supabaseApi": {
+          "id": "SELECT_IN_N8N",
+          "name": "Supabase account"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "respondWith": "json",
+        "responseBody": "={{ ({ outcome: $('Ingest Quote Atomic Outbox').item.json.outcome, deduplicated: $('Ingest Quote Atomic Outbox').item.json.deduplicated, quote_request_id: $('Ingest Quote Atomic Outbox').item.json.quote_request_id, outbox_id: $('Ingest Quote Atomic Outbox').item.json.outbox_id, outbox_status: $('Ingest Quote Atomic Outbox').item.json.outbox_status, execution_id: String($execution.id ?? '') }) }}",
+        "options": {
+          "responseCode": "={{ Number($('Ingest Quote Atomic Outbox').item.json.http_status ?? 200) }}"
+        }
+      },
+      "id": "aa03748c-07e6-480d-92e6-a0d09de5ee10",
+      "name": "Return Ingest Outcome",
+      "type": "n8n-nodes-base.respondToWebhook",
+      "typeVersion": 1.5,
+      "position": [
+        976,
+        -32
+      ]
+    },
+    {
+      "parameters": {
+        "respondWith": "json",
+        "responseBody": "={{ ({ error: 'upstream_storage_error', message: 'Request could not be persisted safely; retry safely later', execution_id: String($execution.id ?? '') }) }}",
+        "options": {
+          "responseCode": 503
+        }
+      },
+      "id": "829067c5-2d55-465e-83e7-62b5104560ba",
+      "name": "Return Sanitized Error",
+      "type": "n8n-nodes-base.respondToWebhook",
+      "typeVersion": 1.5,
+      "position": [
+        976,
+        192
+      ]
+    },
+    {
+      "parameters": {
+        "method": "POST",
+        "url": "https://YOUR_PROJECT_REF.supabase.co/rest/v1/rpc/quarantine_invalid_request",
+        "authentication": "predefinedCredentialType",
+        "nodeCredentialType": "supabaseApi",
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "={{ ({ p_reason_code: $('Validate Quote Payload').item.json.result.reasonCode, p_source: 'web_quote_form', p_has_submission_id: $('Validate Quote Payload').item.json.result.hasSubmissionId, p_field_errors: $('Validate Quote Payload').item.json.result.details, p_payload_sha256: $('Validate Quote Payload').item.json.result.fingerprint, p_execution_id: String($execution.id ?? '') }) }}",
+        "options": {
+          "timeout": 10000
+        }
+      },
+      "id": "9d664cd3-037f-4c3a-89b4-270315db6098",
+      "name": "Quarantine Invalid Request",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.5,
+      "position": [
+        752,
+        352
+      ],
+      "retryOnFail": true,
+      "maxTries": 2,
+      "waitBetweenTries": 2000,
+      "onError": "continueErrorOutput",
+      "credentials": {
+        "supabaseApi": {
+          "id": "SELECT_IN_N8N",
+          "name": "Supabase account"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "respondWith": "json",
+        "responseBody": "={{ ({ error: 'validation_error', reason_code: $('Validate Quote Payload').item.json.result.reasonCode, message: $('Validate Quote Payload').item.json.result.validationError, details: $('Validate Quote Payload').item.json.result.details, quarantine_id: $('Quarantine Invalid Request').item.json.quarantine_id ?? null, execution_id: String($execution.id ?? '') }) }}",
+        "options": {
+          "responseCode": 400
+        }
+      },
+      "id": "394324fd-07d9-46d3-8627-89f524ffd66f",
+      "name": "Return 400 Quarantined",
+      "type": "n8n-nodes-base.respondToWebhook",
+      "typeVersion": 1.5,
+      "position": [
+        976,
+        384
+      ]
+    },
+    {
+      "id": "64b00821-c48a-4155-92da-95bcfb16e42e",
+      "name": "If Created Trigger Dispatch",
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2.4,
+      "position": [
+        1200,
+        -32
+      ],
+      "parameters": {
+        "conditions": {
+          "options": {
+            "caseSensitive": true,
+            "leftValue": "",
+            "typeValidation": "strict",
+            "version": 1
+          },
+          "combinator": "and",
+          "conditions": [
+            {
+              "id": "c-created",
+              "leftValue": "={{ $('Ingest Quote Atomic Outbox').item.json.outcome }}",
+              "operator": {
+                "type": "string",
+                "operation": "equals"
+              },
+              "rightValue": "created"
+            }
+          ]
+        },
+        "options": {}
+      }
+    },
+    {
+      "id": "f46ffddd-d513-4067-acbb-4454ccfa4d74",
+      "name": "Trigger Outbox Dispatch Async",
+      "type": "n8n-nodes-base.executeWorkflow",
+      "typeVersion": 1.3,
+      "position": [
+        1440,
+        -32
+      ],
+      "parameters": {
+        "source": "database",
+        "workflowId": {
+          "__rl": true,
+          "mode": "id",
+          "value": "SELECT_SEND_EMAILS_WORKFLOW"
+        },
+        "mode": "once",
+        "workflowInputs": {
+          "mappingMode": "defineBelow",
+          "value": {
+            "lease_seconds": 90,
+            "max_jobs": 20
+          },
+          "schema": [
+            {
+              "id": "lease_seconds",
+              "displayName": "lease_seconds",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "number",
+              "canBeUsedToMatch": true
+            },
+            {
+              "id": "max_jobs",
+              "displayName": "max_jobs",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "number",
+              "canBeUsedToMatch": true
+            }
+          ]
+        },
+        "options": {
+          "waitForSubWorkflow": false
+        }
+      }
+    },
+    {
+      "id": "45f48fbf-add6-4a29-924c-0f4d67fadc23",
+      "name": "Fail Storage Error For Monitor",
+      "type": "n8n-nodes-base.stopAndError",
+      "typeVersion": 1,
+      "position": [
+        1200,
+        192
+      ],
+      "parameters": {
+        "errorType": "errorMessage",
+        "errorMessage": "={{ (() => { const msg = String($json.error?.message || $json.error || $json.message || ''); if (/timeout|ETIMEDOUT/i.test(msg)) return 'TimeoutError:504'; if (/429|rate limit/i.test(msg)) return 'RateLimitError:503'; return 'DatabaseError:502'; })() }}"
+      }
+    }
+  ],
+  "connections": {
+    "Receive Quote Webhook": {
+      "main": [
+        [
+          {
+            "node": "Validate Quote Payload",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Validate Quote Payload": {
+      "main": [
+        [
+          {
+            "node": "If Payload Valid",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "If Payload Valid": {
+      "main": [
+        [
+          {
+            "node": "Ingest Quote Atomic Outbox",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Quarantine Invalid Request",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Ingest Quote Atomic Outbox": {
+      "main": [
+        [
+          {
+            "node": "Return Ingest Outcome",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Return Sanitized Error",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Quarantine Invalid Request": {
+      "main": [
+        [
+          {
+            "node": "Return 400 Quarantined",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Return Sanitized Error",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Return Ingest Outcome": {
+      "main": [
+        [
+          {
+            "node": "If Created Trigger Dispatch",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "If Created Trigger Dispatch": {
+      "main": [
+        [
+          {
+            "node": "Trigger Outbox Dispatch Async",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Return Sanitized Error": {
+      "main": [
+        [
+          {
+            "node": "Fail Storage Error For Monitor",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    }
+  },
+  "settings": {
+    "errorWorkflow": "SELECT_ERROR_LOG_WORKFLOW",
+    "saveDataErrorExecution": "none",
+    "saveDataSuccessExecution": "none",
+    "saveManualExecutions": false,
+    "saveExecutionProgress": false,
+    "executionOrder": "v1",
+    "binaryMode": "separate"
+  },
+  "nodeGroups": [
+    {
+      "id": "92cf8588-99e8-4aa4-85cc-40adf7084084",
+      "name": "Validate payload",
+      "description": "Validates required fields and submission_id before writing to Supabase",
+      "nodeIds": [
+        "3a46c114-fee6-4ec4-9a96-38c18a855a1c",
+        "2096f5cc-a517-489b-82e9-4d4cdb50411c"
+      ]
+    }
+  ]
+}

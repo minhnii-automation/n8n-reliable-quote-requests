@@ -1,0 +1,146 @@
+{
+  "name": "Log PII-safe workflow failures",
+  "nodes": [
+    {
+      "id": "834a7a71-f539-49bc-8159-9a19691d7d4d",
+      "name": "Error Trigger",
+      "type": "n8n-nodes-base.errorTrigger",
+      "typeVersion": 1,
+      "position": [
+        0,
+        0
+      ],
+      "parameters": {}
+    },
+    {
+      "id": "493e58ce-a575-457c-9368-7d733fabcd77",
+      "name": "Record Sanitized Failure",
+      "type": "n8n-nodes-base.dataTable",
+      "typeVersion": 1.1,
+      "position": [
+        240,
+        0
+      ],
+      "parameters": {
+        "resource": "row",
+        "operation": "insert",
+        "dataTableId": {
+          "__rl": true,
+          "mode": "id",
+          "value": "SELECT_ERROR_TABLE",
+          "cachedResultName": "flagship1_error_audit"
+        },
+        "columns": {
+          "mappingMode": "defineBelow",
+          "value": {
+            "workflowName": "={{ $('Error Trigger').item.json.workflow?.name ?? 'unknown' }}",
+            "nodeName": "={{ $('Error Trigger').item.json.execution?.lastNodeExecuted ?? 'unknown' }}",
+            "errorCode": "={{ (() => { const err = $('Error Trigger').item.json.execution?.error ?? {}; const nodeName = String($('Error Trigger').item.json.execution?.lastNodeExecuted ?? '').trim(); const allowed = ['NodeApiError', 'NodeOperationError', 'WorkflowOperationError', 'SubworkflowOperationError', 'WorkflowActivationError', 'ExpressionError', 'TimeoutError', 'RateLimitError', 'AuthError', 'ValidationError', 'NetworkError', 'DatabaseError', 'AlertChannelError', 'DispatchTriggerError']; const rawMsg = String(err.message || '').trim(); const msgTokenMatch = rawMsg.match(/^(DatabaseError|TimeoutError|RateLimitError|AuthError|NetworkError|AlertChannelError|DispatchTriggerError|WorkflowOperationError)(?::([1-5][0-9]{2}))?$/); if (msgTokenMatch) return msgTokenMatch[2] ? `${msgTokenMatch[1]}:${msgTokenMatch[2]}` : msgTokenMatch[1]; const rawName = String(err.name || '').trim(); const safeName = allowed.includes(rawName) ? rawName : (nodeName === 'Trigger Outbox Dispatch Async' ? 'DispatchTriggerError' : 'UnknownError'); const codeMatch = String(err.httpCode || err.context?.statusCode || '').trim().match(/^([1-5][0-9]{2})$/); return codeMatch ? `${safeName}:${codeMatch[1]}` : safeName; })() }}",
+            "executionId": "={{ String($('Error Trigger').item.json.execution?.id ?? 'missing_execution_id') }}"
+          },
+          "schema": [
+            {
+              "id": "workflowName",
+              "displayName": "workflowName",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true
+            },
+            {
+              "id": "nodeName",
+              "displayName": "nodeName",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true
+            },
+            {
+              "id": "errorCode",
+              "displayName": "errorCode",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true
+            },
+            {
+              "id": "executionId",
+              "displayName": "executionId",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true
+            }
+          ]
+        }
+      },
+      "onError": "continueRegularOutput"
+    },
+    {
+      "id": "379c9b8b-aa17-424a-b36c-7112e37d84b0",
+      "name": "Send Workflow Failure Alert",
+      "type": "n8n-nodes-base.discord",
+      "typeVersion": 2,
+      "position": [
+        496,
+        0
+      ],
+      "parameters": {
+        "authentication": "webhook",
+        "operation": "sendLegacy",
+        "content": "={{ (() => { const err = $('Error Trigger').item.json.execution?.error ?? {}; const nodeName = String($('Error Trigger').item.json.execution?.lastNodeExecuted ?? '').trim(); const allowed = ['NodeApiError', 'NodeOperationError', 'WorkflowOperationError', 'SubworkflowOperationError', 'WorkflowActivationError', 'ExpressionError', 'TimeoutError', 'RateLimitError', 'AuthError', 'ValidationError', 'NetworkError', 'DatabaseError', 'AlertChannelError', 'DispatchTriggerError']; const rawMsg = String(err.message || '').trim(); const msgTokenMatch = rawMsg.match(/^(DatabaseError|TimeoutError|RateLimitError|AuthError|NetworkError|AlertChannelError|DispatchTriggerError|WorkflowOperationError)(?::([1-5][0-9]{2}))?$/); let errorCode; if (msgTokenMatch) { errorCode = msgTokenMatch[2] ? `${msgTokenMatch[1]}:${msgTokenMatch[2]}` : msgTokenMatch[1]; } else { const rawName = String(err.name || '').trim(); const safeName = allowed.includes(rawName) ? rawName : (nodeName === 'Trigger Outbox Dispatch Async' ? 'DispatchTriggerError' : 'UnknownError'); const codeMatch = String(err.httpCode || err.context?.statusCode || '').trim().match(/^([1-5][0-9]{2})$/); errorCode = codeMatch ? `${safeName}:${codeMatch[1]}` : safeName; } const workflowName = String($('Error Trigger').item.json.workflow?.name ?? 'unknown').slice(0, 120); const safeNode = (nodeName || 'unknown').slice(0, 120); const executionId = String($('Error Trigger').item.json.execution?.id ?? 'missing_execution_id').slice(0, 120); const summary = '[Flagship1 Workflow Error] workflow=' + workflowName + ' node=' + safeNode + ' code=' + errorCode + ' exec=' + executionId; return summary; })() }}",
+        "options": {
+          "wait": true
+        }
+      },
+      "disabled": false,
+      "onError": "continueRegularOutput",
+      "retryOnFail": true,
+      "maxTries": 2,
+      "waitBetweenTries": 3000,
+      "webhookId": "d7de9438-b352-4ec6-894c-9f3f25ece2f0",
+      "credentials": {
+        "discordWebhookApi": {
+          "id": "SELECT_IN_N8N",
+          "name": "Discord alerts"
+        }
+      }
+    }
+  ],
+  "connections": {
+    "Error Trigger": {
+      "main": [
+        [
+          {
+            "node": "Record Sanitized Failure",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Record Sanitized Failure": {
+      "main": [
+        [
+          {
+            "node": "Send Workflow Failure Alert",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    }
+  },
+  "settings": {
+    "saveDataErrorExecution": "none",
+    "saveDataSuccessExecution": "none",
+    "saveManualExecutions": false,
+    "saveExecutionProgress": false,
+    "executionOrder": "v1"
+  },
+  "nodeGroups": []
+}
