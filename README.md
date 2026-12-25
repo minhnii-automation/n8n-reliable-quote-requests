@@ -11,7 +11,7 @@ In this build, every request is saved in PostgreSQL before the form gets its rep
 ## How it works
 
 ```mermaid
-flowchart LR
+flowchart TB
   A[Website form] --> B[Check the request]
   B --> C[(Save request<br>and email job together)]
   C --> D[Reply to the form]
