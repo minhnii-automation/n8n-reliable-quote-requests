@@ -7,7 +7,7 @@ A form sends a request to n8n. The request and its email job are saved together 
 | Folder | Files |
 | --- | --- |
 | `workflows` | Three n8n workflows: `1-error-log`, `2-send-emails`, `3-receive-requests` |
-| `database` | Six SQL files. Run 1 to 5 first and 6 at the very end |
+| `database` | Five SQL files, run in order |
 
 ## Set up (first time)
 
@@ -43,7 +43,7 @@ Publish them in the same order.
 
 **5. Check.** Send one test request. You should get `201` and one email. Send it again: `200`, and no second email.
 
-**6. Switch on the checks.** Run `6-switch-on.sql`. Do this last: if the checks start before the workflows are published, Discord will say that n8n is not answering.
+**6. Switch on the checks.** In Supabase's SQL Editor, run `SELECT public.switch_on_checks();`. Do this last: if the checks start before the workflows are published, Discord will say that n8n is not answering.
 
 **Running a file again** is safe. Files 4 and 5 must have your n8n address in them each time.
 
@@ -114,7 +114,7 @@ SELECT public.operator_requeue_outbox_job('OUTBOX_ID', 'cause fixed');
 - **Stop new requests:** unpublish `3-receive-requests`. Discord will report it after about 10 minutes.
 - **Stop emails:** unpublish `2-send-emails`. Requests are still saved and go out when you publish it again.
 - **Undo a workflow change:** in n8n, open the workflow's version history, restore the earlier version and publish it.
-- **Stop the "n8n is not answering" check:** run `SELECT cron.unschedule('quote-watch-n8n');`. To start it again, run `6-switch-on.sql`.
+- **Stop the "n8n is not answering" check:** run `SELECT cron.unschedule('quote-watch-n8n');`. To start it again, run `SELECT public.switch_on_checks();`.
 
 ## Limits
 

@@ -60,7 +60,7 @@ Tested on live n8n Cloud, Supabase and Gmail, using made-up customer data.
 | Folder | What it is |
 | --- | --- |
 | [`workflows`](workflows) | 3 n8n workflows: log errors, send emails, receive requests |
-| [`database`](database) | 6 SQL files for Supabase, run in order |
+| [`database`](database) | 5 SQL files for Supabase, run in order |
 | [`GUIDE.md`](GUIDE.md) | Set up, test, what each Discord message means, how to pause and undo |
 
 There are no keys or passwords in these files. You add your own in n8n and Supabase, and the guide shows where.

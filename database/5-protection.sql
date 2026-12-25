@@ -3,6 +3,7 @@
 --  2. Orders stopped by a refused Gmail login continue by themselves once the login works.
 --  3. Supabase checks that n8n answers and tells Discord directly when it does not.
 --  4. Customer details are deleted 90 days after the email was sent.
+--  5. switch_on_checks() starts all the checks. Call it last, once the n8n workflows are published.
 
 CREATE INDEX IF NOT EXISTS idx_quote_requests_created_at ON public.quote_requests (created_at);
 CREATE INDEX IF NOT EXISTS idx_quote_requests_content ON public.quote_requests (source, payload_hash, created_at);
@@ -352,6 +353,24 @@ BEGIN
 END;
 $$;
 
+-- 5. Switch on the checks -------------------------------------------------------------------------------
+-- Not started here: before n8n is ready, Supabase would report that n8n is not answering. Times are UTC.
+CREATE OR REPLACE FUNCTION public.switch_on_checks()
+RETURNS text
+LANGUAGE plpgsql
+SET search_path = ''
+AS $$
+BEGIN
+  PERFORM cron.schedule('quote-wake-sender', '*/5 * * * *', 'SELECT public.wake_dispatcher_if_due();');
+  PERFORM cron.schedule('quote-watch-n8n', '2-57/5 * * * *', 'SELECT public.watch_n8n();');
+  PERFORM cron.schedule('quote-resume-after-login', '8 * * * *', 'SELECT public.resume_after_login_error();');
+  PERFORM cron.schedule('quote-delete-old-data', '27 20 * * *', 'SELECT public.delete_old_customer_data();');
+  PERFORM cron.schedule('quote-trim-history', '17 20 * * *', $job$DELETE FROM cron.job_run_details WHERE end_time < now() - interval '7 days'; DELETE FROM public.dispatch_wakeups WHERE woken_at < now() - interval '90 days';$job$);
+  RETURN 'Checks are on';
+END;
+$$;
+
+REVOKE ALL ON FUNCTION public.switch_on_checks() FROM PUBLIC, anon, authenticated, service_role;
 REVOKE ALL ON FUNCTION public.resume_after_login_error() FROM PUBLIC, anon, authenticated, service_role;
 REVOKE ALL ON FUNCTION public.watch_n8n() FROM PUBLIC, anon, authenticated, service_role;
 REVOKE ALL ON FUNCTION public.delete_old_customer_data() FROM PUBLIC, anon, authenticated, service_role;
