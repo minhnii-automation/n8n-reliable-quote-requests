@@ -53,7 +53,7 @@ Publish them in the same order.
 
 ```json
 {
-  "submission_id": "a new id for each form submission",
+  "submission_id": "form-2026-0001",
   "customer_name": "Ann Lee",
   "customer_email": "ann@example.com",
   "service_address": "12 Main Street",
@@ -62,7 +62,7 @@ Publish them in the same order.
 }
 ```
 
-`urgency` is `low`, `normal` or `urgent`. Use the same `submission_id` when you retry. **Send from your server, never from code in the browser:** anyone can read a key in a web page.
+`urgency` is `low`, `normal` or `urgent`. Give each new form its own `submission_id`, up to 128 characters and without spaces. Use the same one when you retry. **Send from your server, never from code in the browser:** anyone can read a key in a web page.
 
 | Answer | Meaning | What the sender should do |
 | --- | --- | --- |
